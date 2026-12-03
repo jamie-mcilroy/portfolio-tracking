@@ -51,6 +51,98 @@ class AccountTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already been imported into Selected account"):
             server.import_content(CSV, "holdings.csv", self.other["name"])
 
+    def statement(self, header, owner):
+        return CSV.replace(b"CSV account name\nCSV owner", f"{header}\n{owner}".encode())
+
+    def test_import_detects_all_seven_accounts_and_preserves_existing_details(self):
+        mappings = [
+            ("RESP", "", "RESP", "RESP"),
+            ("TFSA", "MICHELLE DUNNE", "Michelle TFSA", "TFSA"),
+            ("RRSP", "MICHELLE DUNNE", "Michelle RRSP", "RRSP"),
+            ("Investment", "MICHELLE DUNNE", "Michelle Cash", "Investment"),
+            ("Investment", "JAMES MCILROY", "Jamie Cash", "Taxable"),
+            ("RRSP", "JAMES MCILROY", "Jamie RRSP", "RRSP"),
+            ("TFSA", "JAMES MCILROY", "Jamie TFSA", "TFSA"),
+        ]
+        for kind, owner, name, account_type in mappings:
+            with self.subTest(name=name):
+                account = server.save_account(name, owner="Saved owner", account_type=account_type)["account"]
+                content = self.statement(f"123456 - {kind} - Combined Holdings", owner)
+                result = server.import_content(content, "holdings.csv", cash_balance=50)
+                self.assertEqual(result["account_name"], name)
+                self.assertEqual(result["row_count"], 1)
+                self.assertEqual(result["cash_balance"], 50)
+                self.assertFalse(server.import_content(content, "holdings.csv")["imported"])
+                with server.get_connection() as conn:
+                    saved = conn.execute("SELECT owner, account_type FROM accounts WHERE id=?", (account["id"],)).fetchone()
+                    self.assertEqual(saved, {"owner": "Saved owner", "account_type": account_type})
+                    self.assertEqual(conn.execute("SELECT account_id FROM import_batches WHERE id=?", (result["batch_id"],)).fetchone()["account_id"], account["id"])
+
+    def test_auto_detection_ignores_case_and_extra_spaces(self):
+        server.save_account("  Jamie   RRSP  ")
+        content = b"\xef\xbb\xbf" + self.statement("rrsp - combined   holdings", "  james   mcilroy  ")
+        result = server.import_content(content, "holdings.csv")
+        self.assertEqual(result["account_name"], "Jamie   RRSP")
+
+    def test_auto_detection_supports_investment_named_accounts(self):
+        server.save_account("Michelle Investment")
+        result = server.import_content(self.statement("Investment - Combined Holdings", "MICHELLE DUNNE"), "holdings.csv")
+        self.assertEqual(result["account_name"], "Michelle Investment")
+
+    def test_auto_detection_rejects_unknown_missing_and_ambiguous_accounts_without_importing(self):
+        server.save_account("Jamie Cash")
+        server.save_account("Jamie Investment")
+        server.save_account("Michelle TFSA")
+        server.save_account("michelle tfsa")
+        cases = [
+            (CSV, "account type"),
+            (self.statement("TFSA - Combined Holdings", "UNKNOWN OWNER"), "account owner"),
+            (self.statement("TFSA - Combined Holdings", ""), "account owner"),
+            (self.statement("RRSP - Combined Holdings", "JAMES MCILROY"), "No existing account"),
+            (self.statement("Investment - Combined Holdings", "JAMES MCILROY"), "multiple existing accounts"),
+            (self.statement("TFSA - Combined Holdings", "MICHELLE DUNNE"), "multiple existing accounts"),
+        ]
+        for content, error in cases:
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                server.import_content(content, "holdings.csv")
+        with server.get_connection() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) AS n FROM import_batches").fetchone()["n"], 0)
+        self.assertEqual(list(server.IMPORT_DIR.rglob("*.csv")), [])
+
+    def test_upload_uses_csv_account_even_if_old_client_submits_an_account(self):
+        server.create_user("uploader", "test-password", is_admin=True)
+        server.save_account("Jamie RRSP")
+        content = self.statement("RRSP - Combined Holdings", "JAMES MCILROY")
+        boundary = "test-holdings-boundary"
+        body = (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="account_name"\r\n\r\nOther account\r\n'
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="holdings.csv"\r\nContent-Type: text/csv\r\n\r\n'
+        ).encode() + content + f'\r\n--{boundary}--\r\n'.encode()
+
+        async def request():
+            messages = []
+            scope = {
+                "type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1",
+                "method": "POST", "scheme": "http", "path": "/api/import",
+                "query_string": b"", "root_path": "",
+                "headers": [(b"content-type", f"multipart/form-data; boundary={boundary}".encode()),
+                            (b"cookie", f"{api.SESSION_COOKIE}={api.create_session('uploader')}".encode())],
+                "client": ("127.0.0.1", 1234), "server": ("test", 80),
+            }
+
+            async def receive():
+                return {"type": "http.request", "body": body, "more_body": False}
+
+            async def send(message):
+                messages.append(message)
+
+            await api.app(scope, receive, send)
+            self.assertEqual(next(m["status"] for m in messages if m["type"] == "http.response.start"), 200)
+            result = json.loads(b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body"))
+            self.assertEqual(result["account_name"], "Jamie RRSP")
+
+        asyncio.run(request())
+
     def seed_history(self, date, accounts):
         now = server.utc_now()
         with server.get_connection() as conn:

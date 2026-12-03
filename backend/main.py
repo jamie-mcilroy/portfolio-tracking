@@ -853,7 +853,6 @@ def edit_account(account_id: int, payload: AccountPayload, username: str = Depen
 @app.post("/api/import")
 async def import_upload(
     file: UploadFile = File(...),
-    account_name: str = Form(""),
     cash_balance: str = Form(""),
     cash_currency: str = Form("CAD"),
     username: str = Depends(require_auth),
@@ -866,9 +865,8 @@ async def import_upload(
         return import_content(
             content,
             file.filename or "holdings.csv",
-            account_name,
-            cash_balance,
-            cash_currency,
+            cash_balance=cash_balance,
+            cash_currency=cash_currency,
         )
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

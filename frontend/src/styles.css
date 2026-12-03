@@ -1170,6 +1170,42 @@ main {
   overflow: auto;
 }
 
+.dividend-forecast-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.dividend-forecast-totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+  margin: 20px 0;
+}
+
+.dividend-forecast-totals > div {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.dividend-forecast-totals strong { font-size: 24px; }
+.dividend-forecast-totals span { color: var(--muted); }
+.dividend-forecast-table { width: max-content; min-width: 100%; }
+.dividend-forecast-table caption { text-align: left; padding: 8px 0; color: var(--muted); }
+.dividend-forecast-table th { cursor: default; }
+.dividend-forecast-table td, .dividend-forecast-table th { min-width: 145px; }
+.dividend-forecast-table th:first-child { min-width: 170px; }
+.dividend-forecast-table input { width: 125px; }
+.dividend-forecast-table input[aria-invalid="true"] { border-color: var(--red); }
+.dividend-forecast-table tfoot { background: #eef3f6; font-weight: 700; }
+.dividend-forecast-table .row-sub { white-space: normal; max-width: 210px; }
+.dividend-stock-description { font-weight: 400; }
+
 .admin-table-wrap table {
   min-width: 780px;
 }

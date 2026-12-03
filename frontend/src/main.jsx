@@ -7,6 +7,7 @@ import Drawdown from "./Drawdown.jsx";
 import DieWithZero from "./DieWithZero.jsx";
 import RealEstatePage from "./RealEstatePage.jsx";
 import NetWorthPage from "./NetWorthPage.jsx";
+import DividendForecast from "./DividendForecast.jsx";
 import "./styles.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
@@ -445,6 +446,7 @@ function App() {
   const [deletingAccountId, setDeletingAccountId] = useState(null);
   const [tradeDraft, setTradeDraft] = useState(null);
   const [cashDraft, setCashDraft] = useState(null);
+  const [dividendDrafts, setDividendDrafts] = useState({});
 
   async function loadSummary() {
     const response = await apiFetch("/api/summary");
@@ -652,6 +654,7 @@ function App() {
     setHistoryData(null);
     setHistoryError("");
     setExcludedPerformanceAccounts([]);
+    setDividendDrafts({});
     setUsersData(null);
     setTransactionsData(null);
     setAuth({ status: "anonymous", username: null, isAdmin: false });
@@ -792,10 +795,6 @@ function App() {
     event.preventDefault();
     const form = event.currentTarget;
     const input = form.querySelector("input[type='file']");
-    if (!form.elements.account_name.value) {
-      showMessage("Select an existing account before importing holdings.", true);
-      return;
-    }
     if (!input.files.length) {
       showMessage("Choose a CSV file first.", true);
       return;
@@ -1308,6 +1307,7 @@ function App() {
           )}
 
           {activeView === "retirement" && <RetirementPage data={data} />}
+          {activeView === "dividend-forecast" && <DividendForecast data={data} drafts={dividendDrafts} onDraftsChange={setDividendDrafts} />}
 
           {activeView === "net-worth" && <NetWorthPage data={data} request={apiFetch} parseResponse={parseApiResponse}
             onAuthError={() => setAuth({ status: "anonymous", username: null, isAdmin: false })} />}
@@ -1389,7 +1389,6 @@ function App() {
 
           {activeView === "import-holdings" && auth.isAdmin && (
             <HoldingsImportPage
-              accounts={data.all_accounts || data.accounts}
               fileLabel={fileLabel}
               onFileChange={(event) => setFileLabel(event.target.files[0]?.name || "Choose CSV")}
               onSubmit={handleImport}
@@ -1539,7 +1538,7 @@ function SessionMenu({
   );
 }
 
-function HoldingsImportPage({ accounts, fileLabel, onFileChange, onSubmit }) {
+function HoldingsImportPage({ fileLabel, onFileChange, onSubmit }) {
   return (
     <section className="view active">
       <section className="section-panel">
@@ -1554,16 +1553,7 @@ function HoldingsImportPage({ accounts, fileLabel, onFileChange, onSubmit }) {
               <span>{fileLabel}</span>
             </label>
           </div>
-          <label>
-            <span>Account</span>
-            <select name="account_name" defaultValue="" required>
-              <option value="" disabled>Select an existing account</option>
-              {accounts.map((account) => (
-                <option key={account.id} value={account.name}>{account.name}</option>
-              ))}
-            </select>
-          </label>
-          {!accounts.length ? <p>Create an account in Accounts before importing holdings.</p> : null}
+          <p>The account is determined from the account type and owner in your CSV. Investment statements go to Jamie Cash or Michelle Cash; RESP statements go to RESP.</p>
           <label>
             <span>Cash balance</span>
             <input name="cash_balance" type="number" step="0.01" min="0" placeholder="Optional" />
@@ -1585,7 +1575,7 @@ function HoldingsImportPage({ accounts, fileLabel, onFileChange, onSubmit }) {
 }
 
 function PrimaryTabs({ activeView, onActivate }) {
-  const portfolioActive = !["retirement", "fundamentals", "real-estate", "net-worth"].includes(activeView);
+  const portfolioActive = !["retirement", "fundamentals", "real-estate", "net-worth", "dividend-forecast"].includes(activeView);
 
   return (
     <div className="tabs primary-tabs" role="tablist" aria-label="Investment sections">
@@ -1594,6 +1584,9 @@ function PrimaryTabs({ activeView, onActivate }) {
       </button>
       <button className={`tab ${activeView === "retirement" ? "active" : ""}`} type="button" onClick={() => onActivate("retirement")}>
         Retirement
+      </button>
+      <button className={`tab ${activeView === "dividend-forecast" ? "active" : ""}`} type="button" onClick={() => onActivate("dividend-forecast")}>
+        Dividend Foreast
       </button>
       <button className={`tab ${activeView === "real-estate" ? "active" : ""}`} type="button" onClick={() => onActivate("real-estate")}>
         Real Estate

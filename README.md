@@ -73,6 +73,10 @@ Use **History & change reports** to save an additional snapshot now, select any 
 
 ## Build Frontend
 
+The **Dividend Foreast** tab models changes to dividend payments across all accounts. Each row groups a dividend paying stock by symbol, market and currency. Keep the current recorded dividend visible and enter a proposed dividend per share **per payment**, using the displayed stock currency and payment frequency. Account columns show the annual change in CAD plus current → proposed annual income; the footer and summary show the combined impact of all edits. USD payments are converted using each holding's cached exchange rate.
+
+The model holds shares and exchange rates constant, assumes a full year at the proposed payment, and excludes taxes, DRIP, price changes and non-dividend holdings. Missing or inconsistent dividend, frequency, share or FX data makes affected totals unavailable. Enter zero to model a suspended dividend. **Reset assumptions** restores current payments. Edits survive switching tabs during the current session, but a page reload clears them; no saved dividend data is changed.
+
 ```bash
 cd /Users/jmcilroy/scripts/investments/frontend
 npm run build
@@ -80,7 +84,23 @@ npm run build
 
 After the frontend is built, FastAPI can serve the compiled app from `frontend/dist`.
 
-## Import The Current RSP CSV
+## Import Holdings
+
+Use **Import Holdings** to upload a brokerage CSV. The account is determined from the first line's account type (`RESP`, `TFSA`, `RRSP` or `Investment`, followed by `- Combined Holdings`) and the next line's owner. Account numbers before the type are ignored. Capitalization and extra spaces do not affect matching.
+
+| CSV type | CSV owner | Existing account |
+| --- | --- | --- |
+| RESP | Any / omitted | RESP |
+| TFSA | MICHELLE DUNNE | Michelle TFSA |
+| RRSP | MICHELLE DUNNE | Michelle RRSP |
+| Investment | MICHELLE DUNNE | Michelle Cash |
+| Investment | JAMES MCILROY | Jamie Cash |
+| RRSP | JAMES MCILROY | Jamie RRSP |
+| TFSA | JAMES MCILROY | Jamie TFSA |
+
+`Michelle Investment` and `Jamie Investment` are also accepted names for the Investment accounts. If both Cash and Investment accounts exist for the same person, the import stops with an ambiguity error. Unknown headers or owners, missing destination accounts, and ambiguous matches stop the upload without saving a CSV or changing holdings. Accounts must already exist; imports preserve their saved owner and settings. Optional cash overrides and duplicate-file detection still apply.
+
+Command-line imports also detect the account automatically when `account_override` is omitted. An explicit override remains available for manual imports:
 
 ```bash
 cd /Users/jmcilroy/scripts/investments

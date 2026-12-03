@@ -3146,6 +3146,38 @@ def totals_from_summaries(currency_summaries):
     return total_closing, total_book, total_gain, total_gain_pct
 
 
+def holdings_account_from_content(content):
+    rows = list(csv.reader(io.StringIO(content.decode("utf-8-sig"))))
+    metadata = detect_account_metadata(rows)
+    header = metadata["account_name"]
+    match = re.search(r"\b(RESP|TFSA|RRSP|Investment)\s*-\s*Combined\s+Holdings\s*$", header, re.IGNORECASE)
+    if not match:
+        raise ValueError("Could not determine the account type from the CSV header. Expected RESP, TFSA, RRSP or Investment - Combined Holdings.")
+
+    def normalized(value):
+        return " ".join(str(value or "").split()).casefold()
+
+    account_type = match.group(1).upper()
+    if account_type == "RESP":
+        names = {"resp"}
+    else:
+        owner = normalized(metadata["owner"])
+        person = {"michelle dunne": "Michelle", "james mcilroy": "Jamie"}.get(owner)
+        if not person:
+            raise ValueError(f"Could not determine the account owner from the CSV: {metadata['owner']!r}. Expected MICHELLE DUNNE or JAMES MCILROY.")
+        suffixes = ("Cash", "Investment") if account_type == "INVESTMENT" else (account_type,)
+        names = {normalized(f"{person} {suffix}") for suffix in suffixes}
+
+    with get_connection() as conn:
+        matches = [row["name"] for row in conn.execute("SELECT name FROM accounts")
+                   if normalized(row["name"]) in names]
+    if len(matches) > 1:
+        raise ValueError(f"The CSV matches multiple existing accounts: {', '.join(matches)}. Rename the accounts to make the mapping unique before importing.")
+    if not matches:
+        raise ValueError(f"No existing account matches {header!r} / {metadata['owner']!r}. Create the matching account in Accounts before importing holdings.")
+    return matches[0]
+
+
 def import_content(
     content: bytes,
     filename: str,
@@ -3172,9 +3204,7 @@ def import_content_with_cash(
     cash_currency: str = "CAD",
 ):
     init_db()
-    account_name = (account_override or "").strip()
-    if not account_name:
-        raise ValueError("Select an existing account before importing holdings.")
+    account_name = (account_override or "").strip() or holdings_account_from_content(content)
     with get_connection() as conn:
         if not conn.execute("SELECT id FROM accounts WHERE name = ?", (account_name,)).fetchone():
             raise ValueError("Selected account not found. Create it in Accounts before importing holdings.")
@@ -3789,7 +3819,8 @@ def yahoo_symbol_for(symbol, market):
     if cleaned_market in {"PRIVATE", "MANUAL", "FUND", "PRIVATE FUND"}:
         return ""
     if cleaned_market in {"CDN", "CAN", "CA", "TSX", "TSXV"}:
-        return f"{cleaned_symbol}.TO"
+        # Yahoo uses hyphens for Canadian share classes and trust units.
+        return f"{cleaned_symbol.replace('.', '-')}.TO"
     if cleaned_market == "US":
         return cleaned_symbol.replace(".", "-")
     return cleaned_symbol
