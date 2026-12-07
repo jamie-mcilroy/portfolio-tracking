@@ -363,6 +363,36 @@ main {
   letter-spacing: 0;
 }
 
+.metric-action {
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.metric-action:hover { border-color: var(--blue); }
+.metric-action:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.metric .metric-action-hint { margin: 7px 0 0; color: var(--blue); font-size: 11px; }
+
+.yield-forecast-dialog {
+  width: min(720px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.yield-forecast-dialog::backdrop { background: rgba(19, 28, 36, 0.38); }
+.yield-forecast-dialog .yield-forecast-panel { width: 100%; box-sizing: border-box; }
+.yield-forecast-baseline { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; color: var(--muted); }
+.yield-forecast-inputs { grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); align-items: end; gap: 10px; }
+.yield-forecast-result { margin: 0; }
+.yield-forecast-table { max-height: 360px; overflow: auto; }
+.yield-forecast-table table { min-width: 0; font-size: 12px; }
+.yield-forecast-table th, .yield-forecast-table td { padding: 6px 8px; white-space: nowrap; }
+
 .positive {
   color: var(--green);
 }

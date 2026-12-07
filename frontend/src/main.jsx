@@ -8,6 +8,7 @@ import DieWithZero from "./DieWithZero.jsx";
 import RealEstatePage from "./RealEstatePage.jsx";
 import NetWorthPage from "./NetWorthPage.jsx";
 import DividendForecast from "./DividendForecast.jsx";
+import YieldOnCostModal from "./YieldOnCostModal.jsx";
 import "./styles.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
@@ -3004,6 +3005,8 @@ function StockDividendChart({ dividends, currency }) {
 }
 
 function StockPage({ stock, holdings, requestedStock, loading, error, onBack, onRefresh, onOpenStock }) {
+  const [yieldForecastOpen, setYieldForecastOpen] = useState(false);
+  useEffect(() => { setYieldForecastOpen(false); }, [requestedStock]);
   const displaySymbol = stock?.yahoo_symbol || requestedStock?.symbol || "Stock";
   const currency = stock?.currency || "CAD";
   const stats = stock?.stats || {};
@@ -3078,10 +3081,12 @@ function StockPage({ stock, holdings, requestedStock, loading, error, onBack, on
               ["Annual Forward Dividend", formatCurrency(stats.annual_forward_dividend, currency), "raw"],
               ["Forward Yield", stats.forward_yield_pct, "percentTone"],
               ["5Y Avg Yield", stats.five_year_avg_yield_pct, "percentTone"],
-              ["5Y Div Growth", stats.five_year_dividend_growth_pct, "percentTone"],
+              ["5Y Div Growth", stats.five_year_dividend_growth_pct, "percentTone", () => setYieldForecastOpen(true)],
               ["Payments / Year", `${stats.payments_per_year || 0}`, "raw"],
             ]}
           />
+
+          {yieldForecastOpen && <YieldOnCostModal key={displaySymbol} stock={stock} onClose={() => setYieldForecastOpen(false)} />}
 
           <section className="summary-grid stock-detail-grid">
             <section className="section-panel">
@@ -4169,14 +4174,17 @@ function HistoryTable({ snapshots, accounts, onUpdate }) {
 function Metrics({ metrics }) {
   return (
     <section className="metrics">
-      {metrics.map(([label, value, tone]) => (
-        <article className="metric" key={label}>
+      {metrics.map(([label, value, tone, onClick]) => {
+        const Tag = onClick ? "button" : "article";
+        return <Tag className={`metric${onClick ? " metric-action" : ""}`} key={label}
+          {...(onClick ? { type: "button", onClick, "aria-haspopup": "dialog", title: "Forecast dividend income and yield on cost" } : {})}>
           <span>{label}</span>
           <strong className={tone === "raw" ? "" : tone ? toneClass(value) : ""}>
             {tone === "percentTone" ? formatPercent(value) : tone === "raw" ? value : formatMoney(value)}
           </strong>
-        </article>
-      ))}
+          {onClick && <span className="metric-action-hint">Forecast yield on cost →</span>}
+        </Tag>;
+      })}
     </section>
   );
 }
