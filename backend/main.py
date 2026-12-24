@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from backend import family_books, real_estate, net_worth, net_worth_history
+from backend import family_books, mortgage_rates, real_estate, net_worth, net_worth_history
 from backend.net_worth_report import build_report
 
 from server import (
@@ -299,6 +299,15 @@ def require_auth(user: dict = Depends(session_user)) -> str:
     return user["username"]
 
 
+def can_view_kids(user: dict) -> bool:
+    return user["access_scope"] == "household" and (user["is_admin"] or user["username"] == "michelle")
+
+
+def require_kids_access(user: dict = Depends(session_user)):
+    if not can_view_kids(user):
+        raise HTTPException(status_code=403, detail="Kids summary access required.")
+
+
 def require_admin(username: str = Depends(require_auth)) -> str:
     user = get_user_by_username(username)
     if not user or not user["is_admin"]:
@@ -464,7 +473,7 @@ def login(payload: LoginPayload, request: Request, response: Response):
         samesite="lax",
         secure=COOKIE_SECURE,
     )
-    return {"ok": True, "username": user["username"], "is_admin": user["is_admin"], "access_scope": user["access_scope"]}
+    return {"ok": True, "username": user["username"], "is_admin": user["is_admin"], "access_scope": user["access_scope"], "can_view_kids": can_view_kids(user)}
 
 
 @app.post("/api/logout")
@@ -476,7 +485,7 @@ def logout(response: Response):
 @app.get("/api/me")
 def me(user: dict = Depends(session_user)):
     return {"authenticated": True, "username": user["username"], "is_admin": user["is_admin"],
-            "access_scope": user["access_scope"]}
+            "access_scope": user["access_scope"], "can_view_kids": can_view_kids(user)}
 
 
 @app.get("/api/users")
@@ -755,8 +764,22 @@ def fundamentals(refresh: bool = False, scope: Optional[str] = Depends(book_scop
     return get_fundamentals(refresh, owner=scope)
 
 
+@app.get("/api/buying/rates")
+def buying_rates(user: dict = Depends(session_user)):
+    return mortgage_rates.get_rates()
+
+
+@app.post("/api/buying/listing")
+def buying_listing(payload: RentalCondoPayload, response: Response, user: dict = Depends(session_user)):
+    return listing_response(payload, response)
+
+
 @app.post("/api/real-estate/condos")
 def lookup_rental_condo(payload: RentalCondoPayload, response: Response, username: str = Depends(require_auth)):
+    return listing_response(payload, response)
+
+
+def listing_response(payload, response):
     response.headers["Cache-Control"] = "no-store"
     try:
         return {"listing": real_estate.fetch_listing(payload.mls)}
@@ -873,6 +896,14 @@ def edit_account(account_id: int, payload: AccountPayload, username: str = Depen
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return result
+
+
+@app.get("/api/kids", dependencies=[Depends(require_kids_access)])
+def kids_summary(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    with get_connection() as conn:
+        conn.execute("BEGIN")
+        return family_books.kids_summary(conn)
 
 
 def family_owner(owner: str, scope: Optional[str] = Depends(book_scope)):

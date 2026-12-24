@@ -462,6 +462,22 @@ tar -czf "$HOME/portfolio-tracker-data-$(date +%Y%m%d).tgz" -C /opt portfolio-tr
 
 ### TFSA logins
 
-Sign in as an administrator and open **Users → New User**. Give each person a separate username and password. Under **Access**, choose **Stuart’s TFSA + Fundamentals** or **Bridget’s TFSA + Fundamentals**. The selected access determines the book, regardless of the username.
+Sign in as an administrator and open **Users → New User**. Give each person a separate username and password. Under **Access**, choose the TFSA for Stuart, Bridget or Callum. The selected access determines the book, regardless of the username.
 
-TFSA users can preview and replace their own holdings, edit their cash, review their daily books and manage their own Fundamentals watchlist. Their stock detail pages show market data only. Household users retain both books and the household views. Existing users keep their previous permissions when the database is upgraded.
+TFSA users can preview and replace their own holdings, edit their cash, review their daily books and manage their own Fundamentals watchlist. Their stock detail pages show market data only. Household users retain all three books and the household views. Existing users keep their previous permissions when the database is upgraded.
+
+CAD Book Value exports are stripped of identifying header rows before upload. The importer checks both reported securities totals, preserves per-position book costs and leaves cash editable.
+
+### Buying a place
+
+Household users can open **Real Estate → Buying a place**. Stuart, Bridget and Callum get a separate tab. Comparisons exist only while the tab is open.
+
+Enter a Calgary MLS number such as A2338340 (CalgaryListings.com) or a seven-digit Vancouver Island MLS number such as 1042264 (JamieOdgers.com). Use the MLS number shown on REALTOR.ca rather than its internal URL ID. Manual entry is also available. Days on the listing site are shown separately from days on market. Verify any missing expenses and replace the example utility and home insurance estimates. Enter the down payment as cash or a percentage of the proposed price. The budget calculation keeps the indicated dollar amount of cash down and the property expenses fixed. It excludes closing costs and does not model lender qualification.
+
+[ATB client rates](https://www.atb.com/resources/rates/mortgage-rates/) are cached for four hours. Closed rates take priority, followed by open variable rates when available. Enter a lender quote for blank products or to override any rate. Monthly payments use semi-annual compounding for fixed rates and monthly compounding for variable rates. Calculations use the entered rate without forecasting future changes. Check lender adjustments for amortizations over 25 years.
+
+The model uses [Canadian down payment rules](https://www.canada.ca/en/financial-consumer-agency/services/mortgages/down-payment.html) and [CMHC premium rates](https://www.cmhc-schl.gc.ca/professionals/project-funding-and-mortgage-financing/mortgage-loan-insurance/mortgage-loan-insurance-homeownership-programs/premium-information-for-homeowner-and-small-rental-loans) for a traditional down payment on a primary residence.
+
+### Kids summary
+
+Household administrators and the household login `michelle` can open **Kids** to review all three TFSAs. Combined balances include cash when every imported account has a known cash balance. Otherwise the combined figure covers securities only. Combined daily change and ROI use the summed previous close and summed book cost respectively. Annual dividend income is estimated from the current positions. The monthly average divides that estimate by twelve.

@@ -1,4 +1,5 @@
 import { dollars as cad, amount } from "./currency.js";
+import { familyCsv } from "./familyImport.js";
 import { bookAllocation } from "./bookAllocation.js";
 import React, { useEffect, useState } from "react";
 
@@ -142,7 +143,7 @@ function Positions({ book, preview }) {
 }
 
 export default function FamilyBook({ owner, api, read }) {
-  const name = owner === "stuart" ? "Stuart" : "Bridget";
+  const name = owner[0].toUpperCase() + owner.slice(1);
   const path = "/api/family/" + owner;
   const [live, setLive] = useState();
   const [day, setDay] = useState("");
@@ -178,12 +179,13 @@ export default function FamilyBook({ owner, api, read }) {
     setError("");
     try {
       const body = new FormData();
-      body.append("file", file);
+      const cleaned = new Blob([familyCsv(await file.text())], {type: "text/csv"});
+      body.append("file", cleaned, "holdings.csv");
       const result = await api(path + "?save=" + save, {method: "POST", body}).then(read);
       if (save) {
         setLive(result);
         setPreview(null);
-      } else setPreview({file, book: result});
+      } else setPreview({file: cleaned, book: result});
     } catch (e) {
       setError(e.message);
     } finally {
@@ -228,7 +230,7 @@ export default function FamilyBook({ owner, api, read }) {
         </div>
       </> : !day && <details open={live === null}>
         <summary>Import holdings</summary>
-        <p>Choose a BMO Holdings or Portfolio Details CSV with account numbers removed.</p>
+        <p>Choose a CAD Book Value, BMO Holdings or redacted Portfolio Details CSV. Book Value personal headers are removed before upload.</p>
         <input aria-label={name + " holdings CSV"} disabled={busy || live === undefined} type="file" accept=".csv"
           onChange={e => {upload(e.target.files[0], false); e.target.value = "";}}/>
       </details>}

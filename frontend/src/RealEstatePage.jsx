@@ -1,4 +1,5 @@
 import { dollars as cad } from "./currency.js";
+import Buying from "./Buying.jsx";
 import React, { useState } from "react";
 import { modelRental, solveRentalPrice, monthlyCondoFeePerSquareFoot } from "./rentalCashFlow.js";
 
@@ -34,6 +35,7 @@ function calculate(values) {
 }
 
 export default function RealEstatePage({ request, parseResponse, onAuthError }) {
+  const [buying, setBuying] = useState(false);
   const [mls, setMls] = useState('');
   const [comparisons, setComparisons] = useState([]);
   const [selectedMls, setSelectedMls] = useState(null);
@@ -63,9 +65,14 @@ export default function RealEstatePage({ request, parseResponse, onAuthError }) 
   }
   return <section className="view active" aria-label="Real Estate">
     <div className="tabs" role="tablist" aria-label="Real Estate sections">
-      <button className="tab active" type="button" role="tab" id="rental-condo-tab" aria-selected="true" aria-controls="rental-condo-panel">Rental Condo</button>
+      <button className={buying ? 'tab' : 'tab active'} onClick={() => setBuying(false)} type="button" role="tab" id="rental-condo-tab" aria-selected={!buying} aria-controls="rental-condo-panel">Rental Condo</button>
+      <button className={buying ? 'tab active' : 'tab'} type="button" role="tab" id="buy-tab" aria-selected={buying}
+        aria-controls="buy-panel" onClick={() => setBuying(true)}>Buying a place</button>
     </div>
-    <section className="section-panel rental-condo-panel" role="tabpanel" id="rental-condo-panel" aria-labelledby="rental-condo-tab">
+    <div id="buy-panel" role="tabpanel" aria-labelledby="buy-tab" hidden={!buying}>
+      {buying && <Buying request={request} parseResponse={parseResponse} onAuthError={onAuthError}/>}
+    </div>
+    <section hidden={buying} className="section-panel rental-condo-panel" role="tabpanel" id="rental-condo-panel" aria-labelledby="rental-condo-tab">
       <div className="panel-heading"><h2>{selected ? 'Rental condo model' : 'Rental condo comparisons'}</h2><span>{comparisons.length} {comparisons.length === 1 ? 'property' : 'properties'} · Temporary</span></div>
       {selected ? <>
         <button className="rental-back" type="button" onClick={() => setSelectedMls(null)}>← Back to comparisons</button>

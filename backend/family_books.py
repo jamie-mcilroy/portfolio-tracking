@@ -8,7 +8,7 @@ import threading
 
 import server
 
-OWNERS = ("stuart", "bridget")
+OWNERS = ("callum", "stuart", "bridget")
 _refresh_lock = threading.Lock()
 
 
@@ -19,10 +19,45 @@ def amount(text):
     return value
 
 
+def parse_book_value(rows):
+    header = next(i for i, row in enumerate(rows) if row[0] == "Asset type")
+    if rows[header][:10] != ["Asset type", "Currency held in", "Symbol", "Market",
+                             "Description", "Quantity", "Average Cost", "Closing price",
+                             "Closing value", "Book value"]:
+        raise ValueError
+    summary = {r[0]: (amount(r[1]), amount(r[2])) for r in rows[1:header]}
+    # This export doesn't supply an FX rate. Never sum USD and CAD amounts.
+    if "CAD" not in summary or any(pair != (0, 0) for code, pair in summary.items() if code != "CAD"):
+        raise ValueError
+    positions = []
+    seen = set()
+    for row in rows[header+1:]:
+        symbol = row[2].strip().upper()
+        if (row[1] != "CAD" or row[3] != "CDN" or symbol in seen
+                or not re.fullmatch(r"[A-Z][A-Z0-9.-]{0,14}", symbol)):
+            raise ValueError
+        seen.add(symbol)
+        qty, average, value, cost = map(amount, (row[5], row[6], row[8], row[9]))
+        if not qty:
+            raise ValueError
+        # The broker rounds its per-share average. Preserve the exact book cost.
+        positions.append(dict(symbol=symbol, market="CDN", currency="CAD", description=row[4].strip(),
+                              quantity=qty, average=average, cost_currency="CAD",
+                              cost=cost, imported_value=value))
+    if not positions or any(abs(sum(p[key] for p in positions) - expected) > .01
+                            for key, expected in zip(("imported_value", "cost"), summary["CAD"])):
+        raise ValueError
+    return dict(positions=positions, cash=None, fx=None)
+
+
 def parse(content):
     try:
         rows = [r for r in csv.reader(io.StringIO(content.decode("utf-8-sig")), strict=True)
                 if any(c.strip() for c in r)]
+        summary = next((i for i, row in enumerate(rows) if row[:3] == [
+            "Securities held in", "Closing value of securities", "Book value of securities"]), None)
+        if summary is not None:
+            return parse_book_value(rows[summary:])
         bmo = rows[0][:3] == ["Security", "Qty.", "Average Cost (CAD)"]
         cash = None
         fx = None
@@ -73,7 +108,7 @@ def parse(content):
             raise ValueError
         return dict(positions=positions, cash=cash, fx=fx)
     except (ValueError, KeyError, IndexError, StopIteration, TypeError, csv.Error):
-        raise ValueError("Check the CSV format, totals and currencies. Use BMO Holdings or Portfolio Details with account numbers removed.") from None
+        raise ValueError("Check the CSV format, totals and currencies. Use a redacted CAD Book Value, BMO Holdings or Portfolio Details CSV.") from None
 
 
 def attach_names(conn, book):
@@ -174,6 +209,34 @@ def current(conn, owner):
     book.update(saved_at=record["saved_at"], totals=metrics(value, cost, previous, income))
     book["totals"]["portfolio_value"] = value + book["cash"] if book["cash"] is not None else None
     return book
+
+
+def kids_summary(conn):
+    rows = []
+    for owner in OWNERS:
+        book = current(conn, owner)
+        row = {"owner": owner, "totals": None}
+        if book:
+            row.update(totals=book["totals"], cash=book["cash"],
+                       csv_prices=sum(not h["as_of"] for h in book["positions"]))
+        rows.append(row)
+
+    totals = [row["totals"] for row in rows if row["totals"]]
+    if not totals:
+        return {"accounts": rows, "combined": None}
+
+    def complete_sum(key):
+        if all(t[key] is not None for t in totals):
+            return sum(t[key] for t in totals)
+        return None
+
+    value = complete_sum("value")
+    change = complete_sum("change")
+    # Rebuild the denominators across accounts instead of averaging percentages.
+    previous = value - change if change is not None else None
+    combined = metrics(value, complete_sum("cost"), previous, complete_sum("income"))
+    combined["portfolio_value"] = complete_sum("portfolio_value")
+    return {"accounts": rows, "combined": combined}
 
 
 def view(conn, owner):

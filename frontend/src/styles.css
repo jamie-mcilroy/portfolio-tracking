@@ -2607,3 +2607,56 @@ tr:hover td {
   width: max-content;
   max-width: min(280px, 90vw);
 }
+
+.buying { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+.buying h3 { font-size: 16px; margin: 0 0 10px; }
+.buying .row-sub { font-size: 13px; line-height: 1.5; margin: 8px 0 12px; }
+.buying a { color: var(--blue); }
+.buy-fields, .buy-rates { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); }
+.buy-fields label, .buy-rates label { display: grid; gap: 7px; font-size: 13px; font-weight: 600; }
+.buying input[type=number], .buying select {
+  background: white; border: 1px solid #b7c9d8; border-radius: 5px; padding: 8px;
+  width: 100%; min-width: 0; font: inherit; font-variant-numeric: tabular-nums;
+}
+.buy-down { display: grid; grid-template-columns: 60px 1fr; gap: 5px; }
+.buy-checks { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; font-size: 13px; }
+.buying input:is([type=radio],[type=checkbox]) { width: auto; margin: 0; accent-color: var(--blue); }
+.buy-rates { grid-template-columns: repeat(6,minmax(0,1fr)); margin-bottom: 10px; gap: 8px; }
+.buy-rates > div { padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
+.buy-rates .chosen { background: #eaf4ff; border-color: var(--blue); }
+.buy-rates label, .buy-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.buy-rates input[type=number] { margin-top: 9px; }
+.buying small { display: block; color: var(--muted); margin-top: 4px; font-size: 12px; font-weight: 400; }
+.buy-scroll { overflow: auto; max-height: 76vh; border: 1px solid var(--line); border-radius: 7px; }
+.buy-scroll table { table-layout: fixed; font-size: 14px; border-collapse: separate; border-spacing: 0; }
+.buy-scroll th { white-space: normal; cursor: default; font-size: 13px; }
+.buy-scroll td, .buy-scroll thead th { text-align: right; font-variant-numeric: tabular-nums; border-left: 1px solid var(--line); }
+.buy-scroll thead th { background: #eef4fa; z-index: 3; }
+.buy-scroll th:first-child { position: sticky; left: 0; width: 205px; text-align: left; }
+.buy-scroll thead th:first-child { z-index: 4; }
+.buy-scroll tbody th { top: auto; }
+.buy-scroll td input[type=number] { max-width: 165px; text-align: right; background: #f5f9ff; }
+.buy-scroll .buy-group th { background: #e7eff7; color: #214a71; }
+.buy-scroll .buy-total > * { background: #e6f5ee; color: #12553e; font-size: 16px; font-weight: 700; }
+.buy-scroll .buy-selected > * { background: #edf5ff; font-weight: 600; }
+.buy-remove { color: var(--muted); font-size: 19px; line-height: 1; background: transparent; border: 0; float: left; cursor: pointer; }
+.buy-error { font-size: 13px; color: #9d4319; font-weight: 500; }
+.buy-listing img { display: block; margin: 0 0 8px auto; width: 200px; height: 105px; object-fit: cover; border-radius: 5px; }
+@media (max-width: 1040px) { .buy-rates { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+@media (max-width: 580px) {
+  .buy-rates { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .buy-scroll th:first-child { width: 125px; }
+  .buy-scroll th, .buy-scroll td { padding: 8px; }
+  .buying .section-panel { padding: 10px; }
+}
+
+.kids-summary { max-width: 1160px; margin-inline: auto; gap: 10px; }
+.kids-summary .metrics { gap: 10px; }
+.kids-summary .metric, .kids-summary .section-panel { padding: 10px 12px; }
+.kids-summary .panel-heading { margin: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.kids-summary .panel-heading h2 { margin: 0; }
+.kids-summary .panel-heading span { font-size: 13px; color: var(--muted); }
+.kids-summary .row-sub { margin: 8px 0 0; line-height: 1.35; }
+.kids-summary th, .kids-summary td { padding: 7px 9px; white-space: nowrap; }
+.kids-summary .kids-pct { display: inline; margin: 0 0 0 5px; }
+.kids-summary td:first-child { position: sticky; left: 0; }

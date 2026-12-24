@@ -6,13 +6,17 @@ import { buildPortfolioPerformanceSeries } from "./performance.js";
 import RetirementHoldingsTable from "./RetirementHoldingsTable.jsx";
 import Drawdown from "./Drawdown.jsx";
 import DieWithZero from "./DieWithZero.jsx";
+import Buying from "./Buying.jsx";
 import RealEstatePage from "./RealEstatePage.jsx";
 import NetWorthPage from "./NetWorthPage.jsx";
 import DividendForecast from "./DividendForecast.jsx";
 import YieldOnCostModal from "./YieldOnCostModal.jsx";
+import Kids from "./Kids.jsx";
 import FamilyBook from "./FamilyBook.jsx";
 import "./styles.css";
 
+const familyOwners = ["callum", "stuart", "bridget"];
+const ownerName = owner => owner[0].toUpperCase() + owner.slice(1);
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
 
 const colors = [
@@ -581,7 +585,7 @@ function App() {
       const payload = await parseApiResponse(response);
       const owner = payload.access_scope === "household" ? null : payload.access_scope;
       setActiveView(owner || "summary");
-      setAuth({ status: "authenticated", username: payload.username, isAdmin: Boolean(payload.is_admin), owner });
+      setAuth({ status: "authenticated", username: payload.username, isAdmin: Boolean(payload.is_admin), canViewKids: Boolean(payload.can_view_kids), owner });
       if (!owner) await loadSummary();
     } catch (error) {
       if (error instanceof AuthError) {
@@ -644,7 +648,7 @@ function App() {
   }
 
   function activateView(view, accountId = null) {
-    if (auth.owner && ![auth.owner, "fundamentals", "stock"].includes(view)) return;
+    if (auth.owner && ![auth.owner, "fundamentals", "stock", "buying"].includes(view)) return;
     setActiveView(view);
     setActiveAccountId(accountId ? Number(accountId) : null);
     if (view !== "stock") {
@@ -1276,11 +1280,14 @@ function App() {
 
       <main>
         <section className="app-panel">
-          <PrimaryTabs owner={auth.owner} activeView={activeView} onActivate={activateView} />
+          <PrimaryTabs canViewKids={auth.canViewKids} owner={auth.owner} activeView={activeView} onActivate={activateView} />
 
           {message && <div className={`message ${message.isError ? "error" : ""}`}>{message.text}</div>}
 
-          {["stuart", "bridget"].includes(activeView) &&
+          {activeView === "kids" && auth.canViewKids &&
+            <Kids api={apiFetch} read={parseApiResponse} onOpen={activateView}/>}
+
+          {familyOwners.includes(activeView) &&
             <FamilyBook key={activeView} owner={activeView} api={apiFetch} read={parseApiResponse} />}
 
           {activeView === "summary" && (
@@ -1298,6 +1305,9 @@ function App() {
           {activeView === "dividend-forecast" && <DividendForecast data={data} drafts={dividendDrafts} onDraftsChange={setDividendDrafts} />}
 
           {activeView === "net-worth" && <NetWorthPage data={data} request={apiFetch} parseResponse={parseApiResponse}
+            onAuthError={() => setAuth({ status: "anonymous", username: null, isAdmin: false })} />}
+
+          {activeView === "buying" && <Buying request={apiFetch} parseResponse={parseApiResponse}
             onAuthError={() => setAuth({ status: "anonymous", username: null, isAdmin: false })} />}
 
           {activeView === "real-estate" && <RealEstatePage request={apiFetch} parseResponse={parseApiResponse}
@@ -1563,18 +1573,21 @@ function HoldingsImportPage({ fileLabel, onFileChange, onSubmit }) {
   );
 }
 
-function PrimaryTabs({ owner, activeView, onActivate }) {
+function PrimaryTabs({ owner, canViewKids, activeView, onActivate }) {
   if (owner) {
     return <div className="tabs primary-tabs" aria-label="Investment sections">
       <button className={`tab ${activeView === owner ? "active" : ""}`} type="button" onClick={() => onActivate(owner)}>
-        {owner === "stuart" ? "Stuart" : "Bridget"}’s TFSA
+        {ownerName(owner)}
       </button>
-      <button className={`tab ${activeView !== owner ? "active" : ""}`} type="button" onClick={() => onActivate("fundamentals")}>
+      <button className={`tab ${["fundamentals", "stock"].includes(activeView) ? "active" : ""}`} type="button" onClick={() => onActivate("fundamentals")}>
         Fundamentals
+      </button>
+      <button className={`tab ${activeView === "buying" ? "active" : ""}`} type="button" onClick={() => onActivate("buying")}>
+        Buying a place
       </button>
     </div>;
   }
-  const portfolioActive = !["stuart", "bridget", "retirement", "fundamentals", "real-estate", "net-worth", "dividend-forecast"].includes(activeView);
+  const portfolioActive = ![...familyOwners, "kids", "retirement", "fundamentals", "real-estate", "net-worth", "dividend-forecast"].includes(activeView);
 
   return (
     <div className="tabs primary-tabs" role="tablist" aria-label="Investment sections">
@@ -1596,9 +1609,11 @@ function PrimaryTabs({ owner, activeView, onActivate }) {
       <button className={`tab ${activeView === "fundamentals" ? "active" : ""}`} type="button" onClick={() => onActivate("fundamentals")}>
         Fundamentals
       </button>
-      {["Stuart", "Bridget"].map(name => (
+      {canViewKids && <button className={`tab ${activeView === "kids" ? "active" : ""}`} type="button"
+        onClick={() => onActivate("kids")}>Kids</button>}
+      {familyOwners.map(ownerName).map(name => (
         <button key={name} type="button" className={`tab ${activeView === name.toLowerCase() ? "active" : ""}`}
-          onClick={() => onActivate(name.toLowerCase())}>{name}’s TFSA</button>
+          onClick={() => onActivate(name.toLowerCase())}>{name}</button>
       ))}
     </div>
   );
@@ -3679,9 +3694,8 @@ function UsersAdminPage({ data, onSubmit, onRefresh }) {
             <span>Access</span>
             <select name="access" required defaultValue="">
               <option value="" disabled>Choose access</option>
-              <option value="stuart">Stuart’s TFSA + Fundamentals</option>
-              <option value="bridget">Bridget’s TFSA + Fundamentals</option>
-              <option value="household">Household + both TFSAs</option>
+              {familyOwners.map(owner => <option key={owner} value={owner}>{ownerName(owner)}’s TFSA + Fundamentals + Buying a place</option>)}
+              <option value="household">Household + all three TFSAs</option>
               <option value="admin">Administrator · all access</option>
             </select>
           </label>
@@ -3721,7 +3735,7 @@ function UsersAdminPage({ data, onSubmit, onRefresh }) {
                   users.map((user) => (
                     <tr key={user.id}>
                       <td>{user.username}</td>
-                      <td>{user.is_admin ? "Admin" : ({household: "Household", stuart: "Stuart’s TFSA", bridget: "Bridget’s TFSA"})[user.access_scope]}</td>
+                      <td>{user.is_admin ? "Admin" : familyOwners.includes(user.access_scope) ? ownerName(user.access_scope) + "’s TFSA" : "Household"}</td>
                       <td>{user.active ? "Active" : "Disabled"}</td>
                       <td>{formatDate(user.last_login_at)}</td>
                       <td>{formatDate(user.created_at)}</td>

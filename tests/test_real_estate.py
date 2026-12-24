@@ -26,6 +26,12 @@ def fixture(fees=True, price=270000, currency='CAD', mls='A2338340', square_feet
 
 
 class ListingParserTests(unittest.TestCase):
+    def test_listing_days(self):
+        self.assertIsNone(re.parse_listing(fixture(), 'A2338340', URL)['days_on_market'])
+        content = fixture().replace('</html>', '<div><div>Days on Market</div><div>61 days</div></div></html>')
+        self.assertEqual(re.parse_listing(content, 'A2338340', URL)['days_on_market'], 61)
+
+
     def test_extracts_required_fields_and_units(self):
         result = re.parse_listing(fixture(), 'a2338340', URL)
         self.assertEqual(result['mls'], 'A2338340')
@@ -148,3 +154,36 @@ class StatelessCondoTests(unittest.TestCase):
         for error, expected in [(ValueError('bad MLS'), 400), (re.ListingNotFound('missing'), 404), (re.ListingUnavailable('offline'), 502)]:
             with patch.object(re, 'fetch_listing', side_effect=error):
                 self.assertEqual(asyncio.run(request('POST', 'member', {'mls': 'A2338340'}))[0], expected)
+
+
+class IslandListingTests(unittest.TestCase):
+    def test_numeric_listing(self):
+        url = 'https://www.jamieodgers.com/property-search/detail/143/1042264/'
+        data = [
+            {'@type': 'RealEstateListing', 'url': url, 'about': {'@id': '#home'}},
+            {'@type': 'Apartment', '@id': '#home', 'name': 'Example condo',
+             'offers': {'price': '384000', 'priceCurrency':'CAD'},
+             'floorSize': {'value': 841, 'unitCode': 'FTK'},
+             'image': ['https://cdn.listingphotos.sierrastatic.com/large/example.jpg']},
+        ]
+        fields = [('Tax Annual', '$2,246'), ('Tax Year', '2025'), ('On Site','172 Days'),
+                  ('Association Fee', '$576.85 (paid Monthly)'), ('Monthly Assoc. Fee', '$577'),
+                  ('Association Fee Includes','Caretaker, Hot Water')]
+        page = f'<html><script type="application/ld+json">{json.dumps(data)}</script>' + ''.join(
+            f'<div><strong>{label}</strong><span>{value}</span></div>' for label, value in fields) + '</html>'
+        listing = re.parse_listing(page, '1042264', url)
+        self.assertEqual(listing['price'], 384000)
+        self.assertEqual(listing['condo_fee_monthly'], 576.85)
+        self.assertEqual(listing['property_tax_annual'], 2246)
+        self.assertEqual(listing['tax_year'], 2025)
+        self.assertEqual(listing['days_on_site'], 172)
+        self.assertIsNone(listing['days_on_market'])
+        self.assertEqual(listing['square_feet'], 841)
+        self.assertTrue(listing['photo_url'])
+        self.assertEqual(listing['condo_fee_includes'], ['Caretaker', 'Hot Water'])
+        with self.assertRaises(re.ListingNotFound):
+            re.parse_listing(page, '1042265', url)
+        with self.assertRaises(re.ListingUnavailable):
+            re.parse_listing(page, '1042264', URL)
+        with self.assertRaises(ValueError):
+            re.normalize_mls('29990896')

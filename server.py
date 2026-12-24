@@ -771,10 +771,10 @@ def ensure_auth_user(username, password, is_admin=True):
 
 
 def create_user(username, password, is_admin=False, active=True, access_scope="household"):
-    if access_scope not in ("household", "stuart", "bridget"):
+    if access_scope not in ("household", "stuart", "bridget", "callum"):
         raise ValueError("Unknown portfolio access.")
     if is_admin and access_scope != "household":
-        raise ValueError("TFSA-only users cannot be administrators.")
+        raise ValueError("Restricted users cannot be administrators.")
     init_db()
     clean_name = clean_username(username)
     if not clean_name:

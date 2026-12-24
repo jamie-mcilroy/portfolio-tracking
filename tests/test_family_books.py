@@ -161,3 +161,26 @@ class FamilyBooksTests(unittest.TestCase):
     def test_missing_name_does_not_block_import(self, lookup):
         self.assertEqual(self.upload("bridget", BMO, False)["positions"][0]["description"], "")
         self.assertEqual(self.upload("bridget", BMO)["positions"][0]["symbol"], "ABC")
+
+    def test_book_value_import_and_daily_privacy(self):
+        raw = b"""Private identifier
+Private owner
+Securities held in,Closing value of securities,Book value of securities,Gain/loss $,Gain/loss %
+CAD,110,100,10,10
+USD,0,0,,
+Asset type,Currency held in,Symbol,Market,Description,Quantity,Average Cost,Closing price,Closing value,Book value
+Equities,CAD,ABC,CDN,Example,3,33.3333,36.6667,110,100
+"""
+        redacted = raw[raw.index(b"Securities held in"):]
+        self.assertEqual(books.parse(raw), books.parse(redacted))
+        self.upload("callum", redacted)
+        books.capture("2026-12-23")
+        for book in (main.family_book("callum"), main.family_book("callum","2026-12-23")):
+            self.assertNotIn("Private", str(book))
+            self.assertEqual(book["totals"]["cost"],100)
+            self.assertEqual(book["totals"]["roi"],10)
+            self.assertIsNone(book["cash"])
+        for bad in (raw.replace(b"CAD,110", b"CAD,120"), raw.replace(b"110,100,10", b"110,101,10"),
+                    raw.replace(b"USD,0,0", b"USD,9,9")):
+            with self.assertRaises(ValueError):
+                books.parse(bad)

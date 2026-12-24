@@ -1,4 +1,4 @@
-"""Stateless public MLS lookup for temporary rental cash-flow modelling."""
+"""Stateless public MLS lookup for rental and purchase comparisons."""
 import json
 import math
 import re
@@ -11,6 +11,7 @@ from lxml.etree import ParserError
 import server
 
 PROVIDER = "https://www.calgarylistings.com"
+ISLAND_PROVIDER = "https://www.jamieodgers.com"
 MAX_PAGE_BYTES = 2_000_000
 
 
@@ -24,19 +25,21 @@ class ListingUnavailable(RuntimeError):
 
 def normalize_mls(value):
     mls = str(value or "").strip().upper()
-    if not re.fullmatch(r"[A-Z]\d{7}", mls):
-        raise ValueError("Enter an MLS number such as A2338340 (one letter and seven digits).")
+    if not re.fullmatch(r"[A-Z]?[0-9]{7}", mls):
+        raise ValueError("Enter a Calgary or Vancouver Island MLS number such as A2338340 or 1042264.")
     return mls
 
 
-def _provider_url(url):
+def _provider_url(url, island=False):
     parsed = urllib.parse.urlsplit(url)
-    return parsed.scheme == "https" and parsed.hostname in {"www.calgarylistings.com", "calgarylistings.com"} and parsed.port in {None, 443}
+    hosts = {"www.jamieodgers.com", "jamieodgers.com"} if island else {"www.calgarylistings.com", "calgarylistings.com"}
+    return parsed.scheme == "https" and parsed.hostname in hosts and parsed.port in {None, 443}
 
 
 class ProviderRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not _provider_url(newurl):
+        island = _provider_url(req.full_url, island=True)
+        if not _provider_url(newurl, island):
             raise ListingUnavailable("The listing provider redirected to an unsupported site.")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -76,7 +79,8 @@ def fee_inclusion_status(items):
 
 def parse_listing(content, mls, source_url):
     mls = normalize_mls(mls)
-    if not _provider_url(source_url):
+    island = mls.isdigit()
+    if not _provider_url(source_url, island):
         raise ListingUnavailable("Unsupported listing source.")
     try:
         page = html.fromstring(content)
@@ -95,12 +99,13 @@ def parse_listing(content, mls, source_url):
         value = node.get("@type", [])
         return value if isinstance(value, list) else [value]
     def matches_url(url):
-        return _provider_url(url) and re.match(rf"^/calgary-mls/{mls}(?:-|/|$)", urllib.parse.urlsplit(url).path, re.I)
+        pattern = rf"^/property-search/detail/143/{mls}/" if island else rf"^/calgary-mls/{mls}(?:-|/|$)"
+        return _provider_url(url, island) and re.match(pattern, urllib.parse.urlsplit(url).path, re.I)
     listing = next((node for node in entities if isinstance(node, dict) and "RealEstateListing" in types(node)
                     and matches_url(node.get("url", ""))), None)
     if listing is None:
-        raise ListingNotFound(f"MLS {mls} was not found on CalgaryListings.com. It may be unavailable or outside this source's coverage.")
-    residence_id = (listing.get("mainEntity") or {}).get("@id")
+        raise ListingNotFound(f"MLS {mls} was not found by the listing provider. It may be unavailable or outside this source's coverage.")
+    residence_id = (listing.get("mainEntity") or listing.get("about") or {}).get("@id")
     residence = next((node for node in entities if isinstance(node, dict) and residence_id and node.get("@id") == residence_id), {})
     identifier = str(residence.get("identifier", ""))
     if identifier and not re.search(rf"\b{mls}\b", identifier, re.I):
@@ -113,7 +118,9 @@ def parse_listing(content, mls, source_url):
                 if others:
                     return " ".join(others[-1].itertext()).strip()
         return None
-    offers = listing.get("offers") or {}
+    if island and field("MLS® #") not in (None, mls):
+        raise ListingUnavailable("The listing number differs from the requested MLS.")
+    offers = listing.get("offers") or residence.get("offers") or {}
     if isinstance(offers, list):
         offers = offers[0] if offers else {}
     currency = offers.get("priceCurrency", "CAD")
@@ -126,6 +133,9 @@ def parse_listing(content, mls, source_url):
         raise ListingUnavailable("The listing provider did not return a valid asking price.")
     taxes_text = field("Property Taxes")
     tax_year = re.search(r"\((20\d{2})\)", taxes_text or "")
+    if island:
+        taxes_text = field("Tax Annual")
+        tax_year = re.fullmatch(r"(20[0-9]{2})", field("Tax Year") or "")
     size = residence.get("floorSize") or {}
     square_feet = None
     if isinstance(size, dict):
@@ -149,34 +159,43 @@ def parse_listing(content, mls, source_url):
     fee_text = next((value for label in ["Fee Includes", "Association Fee Includes", "Condo Fee Includes"] if (value := field(label))), "")
     fee_includes = [part.strip() for part in re.split(r"[·,;\n]+", fee_text) if part.strip() and part.strip().lower() not in {"n/a", "none", "not available", "not listed"}]
     condo_fee = _number(field("Monthly Condo Fee"))
+    if island:
+        fee = field("Association Fee") or ""
+        condo_fee = _number(fee) if re.search(r"\bmonthly\b", fee, re.I) else None
+        if condo_fee is None:
+            condo_fee = _number(field("Monthly Assoc. Fee"))
     images = residence.get("image") or listing.get("image") or []
     if not isinstance(images, list):
         images = [images]
     photo_url = None
     for image in images:
         url = image.get("url") or image.get("contentUrl") if isinstance(image, dict) else image
-        if isinstance(url, str) and _provider_url(url):
+        if isinstance(url, str) and (_provider_url(url, island) or
+                (island and url.startswith("https://cdn.listingphotos.sierrastatic.com/"))):
             photo_url = url
             break
     return {"mls": mls, "address": address_text or residence.get("name") or listing.get("name", ""),
             "price": price, "condo_fee_monthly": condo_fee,
+            "days_on_market": _number(field("Days on Market")),
+            "days_on_site": _number(field("On Site")) if island else None,
             "square_feet": square_feet,
             "condo_fee_per_sqft_monthly": condo_fee / square_feet if condo_fee is not None and square_feet else None,
             "condo_fee_includes": fee_includes, "condo_fee_inclusions": fee_inclusion_status(fee_includes),
             "property_tax_annual": _number(taxes_text), "tax_year": int(tax_year.group(1)) if tax_year else None,
             "bedrooms": _number(residence.get("numberOfBedrooms") if residence.get("numberOfBedrooms") is not None else field("Bedrooms")),
             "bathrooms": _number(residence.get("numberOfBathroomsTotal") if residence.get("numberOfBathroomsTotal") is not None else field("Total Bathrooms")),
-            "source_url": listing["url"], "source_name": "CalgaryListings.com",
+            "source_url": listing["url"], "source_name": "JamieOdgers.com" if island else "CalgaryListings.com",
             "source_updated": listing.get("dateModified"), "photo_url": photo_url}
 
 
 def fetch_listing(mls):
     mls = normalize_mls(mls)
-    request = urllib.request.Request(f"{PROVIDER}/calgary-mls/{mls}/", headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioTracker/1.0)", "Accept": "text/html"})
+    url = f"{ISLAND_PROVIDER}/property-search/detail/143/{mls}/" if mls.isdigit() else f"{PROVIDER}/calgary-mls/{mls}/"
+    request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; PortfolioTracker/1.0)", "Accept": "text/html"})
     try:
         opener = urllib.request.build_opener(ProviderRedirect())
         with opener.open(request, timeout=20) as response:
-            if not _provider_url(response.url):
+            if not _provider_url(response.url, mls.isdigit()):
                 raise ListingUnavailable("Unsupported listing source.")
             content = response.read(MAX_PAGE_BYTES + 1)
             if len(content) > MAX_PAGE_BYTES:
@@ -184,7 +203,7 @@ def fetch_listing(mls):
             return parse_listing(content, mls, response.url)
     except urllib.error.HTTPError as exc:
         if exc.code in {404, 410}:
-            raise ListingNotFound(f"MLS {mls} was not found on CalgaryListings.com.") from exc
+            raise ListingNotFound(f"MLS {mls} was not found by the listing provider.") from exc
         raise ListingUnavailable("The listing source is unavailable. Try again later.") from exc
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise ListingUnavailable("Could not reach the listing source. Try again later.") from exc
