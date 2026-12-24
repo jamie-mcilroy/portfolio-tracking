@@ -1,6 +1,6 @@
+import { dollars as money } from "./currency.js";
 import React, { useEffect, useState } from 'react';
 
-const money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 });
 const savedTime = (value) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 const signed = (value) => `${value > 0 ? '+' : ''}${money.format(value)}`;
 

@@ -1,8 +1,8 @@
+import { dollars as money } from "./currency.js";
 import React, { useEffect, useState } from 'react';
 import { categories, netWorthTotals } from './netWorth.js';
 import NetWorthHistory from './NetWorthHistory.jsx';
 
-const money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 });
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Edmonton', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const emptyItem = () => ({ name: '', category: 'property', value: '', mortgage: '0', valuation_date: today(), notes: '' });
 

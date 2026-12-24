@@ -1,8 +1,7 @@
+import { dollars as cad, compactDollars as compact } from "./currency.js";
 import React, { useMemo, useState } from "react";
 import { projectDrip } from "./dripProjection.js";
 
-const cad = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
-const compact = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD", notation: "compact", maximumFractionDigits: 1 });
 const money = (value) => cad.format(value);
 const dateLabel = (date) => new Date(`${date}T00:00:00`).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" });
 function ageAt(date) {

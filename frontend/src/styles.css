@@ -2536,3 +2536,74 @@ tr:hover td {
 .rental-mode { margin-top: 24px; }
 .rental-mode-options { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .rental-mode-options label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+
+.family-book { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.family-book .book-controls { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.family-book h2 { margin: 0 auto 0 0; }
+.family-book details { margin-top: 14px; }
+.family-book summary { cursor: pointer; color: var(--blue); font-weight: 600; }
+.family-book th:not(:first-child), .family-book td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.family-book small { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
+.family-book .book-up { color: #18734a; }
+.family-book .book-down { color: #b43a34; }
+.family-book .book-controls button { border: 1px solid var(--line); padding: 9px 14px; border-radius: 6px; cursor: pointer; }
+.family-book .book-controls button:first-child { background: var(--blue); color: white; }
+.family-book .cash-edit { padding: 0; margin-top: 5px; color: var(--blue); font-size: 12px; background: transparent; border: none; cursor: pointer; }
+.family-book .metric input { width: 100%; margin: 5px 0; }
+.family-book .metric form button { margin-right: 6px; cursor: pointer; }
+
+.book-allocation { container-type: inline-size; }
+.book-allocation h3 { margin: 0; }
+.book-allocation p { margin: 5px 0 14px; color: var(--muted); }
+.allocation-row {
+  display: grid;
+  grid-template-columns: 8em minmax(0, 1fr) 5em 8em;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  text-align: right;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.allocation-row > :first-child { text-align: left; overflow-wrap: anywhere; }
+.allocation-scale { color: var(--muted); }
+.allocation-scale div { display: flex; justify-content: space-between; }
+.allocation-track { background: #ebf0f6; height: 14px; border-radius: 4px; }
+.allocation-track > div { height: 100%; background: var(--blue); border-radius: inherit; }
+.allocation-track > .allocation-cash { background: #21826c; }
+@container (max-width: 530px) {
+  .allocation-row { grid-template-columns: 7em minmax(0, 1fr) 5em; gap: 6px; font-size: 12px; }
+  .allocation-row > :last-child { display: none; }
+}
+
+.family-book table .security-name:not(:first-child) {
+  text-align: left;
+  white-space: normal;
+  min-width: 150px;
+  max-width: 240px;
+  line-height: 1.35;
+}
+.family-book .quote-time {
+  display: inline-flex;
+  vertical-align: middle;
+  padding: 4px;
+  margin-left: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: help;
+}
+.family-book .quote-time:is(:hover, :focus) { color: var(--blue); }
+.quote-time [role="tooltip"] {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: #192e43;
+  color: white;
+  font: 12px/1.4 system-ui, sans-serif;
+  white-space: normal;
+  width: max-content;
+  max-width: min(280px, 90vw);
+}

@@ -1,9 +1,9 @@
+import { dollars as money } from "./currency.js";
 import React, { useMemo, useState } from 'react';
 import { ageOn, drawdownAccounts } from './drawdown.js';
 import { projectDieWithZero } from './dieWithZero.js';
 import { DrawdownChart } from './Drawdown.jsx';
 
-const money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 });
 
 export default function DieWithZero({ data }) {
   const [inputs, setInputs] = useState({ retirementAge: '', endAge: '', priceGrowth: '2' });

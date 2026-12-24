@@ -1,9 +1,8 @@
+import { dollars as money } from "./currency.js";
 import React, { useMemo, useState } from "react";
 import { isRspAccount } from "./performance.js";
 import { projectHoldingIncome, aggregateHoldingIncomeRows } from "./holdingIncomeProjection.js";
 
-const money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 });
-const dividendMoney = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const shares = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 0 });
 const display = (value, formatter = money) => value == null ? 'n/a' : formatter.format(value);
 
@@ -66,11 +65,11 @@ export default function RetirementHoldingsTable({ data }) {
               {rows.map((row) => <tr key={row.key}>
                 <th scope="row" className="retirement-holding-name" title={[row.holding.market, row.holding.description, ...row.notes].filter(Boolean).join(" · ")}>{row.holding.symbol || row.holding.description}</th>
                 <td className="numeric">{display(row.quantity, shares)}</td><td className="numeric">{display(row.price)}</td>
-                <td className="numeric" title={`${row.frequency || 0} payments per year · Annual dividend per share: ${display(row.annualDividend, dividendMoney)}`}>{row.annualDividend === 0 ? display(0, dividendMoney) : display(row.frequency ? row.annualDividend / row.frequency : null, dividendMoney)}</td>
+                <td className="numeric" title={`${row.frequency || 0} payments per year · Annual dividend per share: ${display(row.annualDividend, money)}`}>{row.annualDividend === 0 ? display(0, money) : display(row.frequency ? row.annualDividend / row.frequency : null, money)}</td>
                 <td className="numeric">{display(row.currentIncome)}</td>
                 <td className="numeric" title={row.notes.join(' ')}>{row.growthMixed ? 'Mixed' : row.historicGrowth === null && !row.sgov ? (row.annualDividend > 0 ? 'n/a (flat)' : 'n/a') : `${row.appliedDividendGrowth.toFixed(0)}%`}</td>
                 {row.projections.map((point) => <td key={point.year} className="numeric retirement-year-start retirement-year-cell"
-                  title={`January 1, ${point.year} · Starting shares: ${display(point.shares, shares)} · Price: ${display(point.price)} · Annual dividend per share: ${display(point.annualDividend, dividendMoney)} · Annual income: ${display(point.income)} · Income increase: ${display(point.increase)}`}>
+                  title={`January 1, ${point.year} · Starting shares: ${display(point.shares, shares)} · Price: ${display(point.price)} · Annual dividend per share: ${display(point.annualDividend, money)} · Annual income: ${display(point.income)} · Income increase: ${display(point.increase)}`}>
                   <strong>{display(point.income)}</strong>
                   <span>{display(point.shares, shares)} sh</span>
                 </td>)}

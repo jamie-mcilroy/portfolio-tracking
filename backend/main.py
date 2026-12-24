@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -11,16 +12,17 @@ import time
 from typing import Optional
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from backend import real_estate, net_worth, net_worth_history
+from backend import family_books, real_estate, net_worth, net_worth_history
 from backend.net_worth_report import build_report
 
 from server import (
     BASE_DIR,
+    get_connection,
     apply_account_trade,
     authenticate_user,
     balance_snapshot_exists,
@@ -142,6 +144,7 @@ class LoginPayload(BaseModel):
 
 
 class UserPayload(BaseModel):
+    access_scope: str = "household"
     username: str
     password: str
     is_admin: bool = False
@@ -273,14 +276,27 @@ def verify_session(token: str | None) -> Optional[str]:
     return username
 
 
-def require_auth(request: Request) -> str:
+def session_user(request: Request) -> dict:
     username = verify_session(request.cookies.get(SESSION_COOKIE))
     if not username:
         raise HTTPException(status_code=401, detail="Authentication required.")
     user = get_user_by_username(username)
     if not user or not user["active"]:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    return username
+    if user["access_scope"] not in ("household", *family_books.OWNERS):
+        raise HTTPException(status_code=403, detail="Invalid access scope.")
+    return user
+
+
+def book_scope(user: dict = Depends(session_user)):
+    return None if user["access_scope"] == "household" else user["access_scope"]
+
+
+def require_auth(user: dict = Depends(session_user)) -> str:
+    # Household is the default for every existing private route, including admin routes.
+    if user["access_scope"] != "household":
+        raise HTTPException(status_code=403, detail="Household access required.")
+    return user["username"]
 
 
 def require_admin(username: str = Depends(require_auth)) -> str:
@@ -380,6 +396,10 @@ def net_worth_snapshot_loop():
             net_worth_history.maybe_capture_weekly()
         except Exception as exc:
             print(f"net worth snapshot error: {exc}", flush=True)
+        try:
+            family_books.run_daily(datetime.now(PRICE_REFRESH_TIMEZONE), PRICE_REFRESH_END_TIME)
+        except Exception as exc:
+            print(f"TFSA daily book error: {exc}", flush=True)
         net_worth_stop.wait(60)
 
 
@@ -444,7 +464,7 @@ def login(payload: LoginPayload, request: Request, response: Response):
         samesite="lax",
         secure=COOKIE_SECURE,
     )
-    return {"ok": True, "username": user["username"], "is_admin": user["is_admin"]}
+    return {"ok": True, "username": user["username"], "is_admin": user["is_admin"], "access_scope": user["access_scope"]}
 
 
 @app.post("/api/logout")
@@ -454,9 +474,9 @@ def logout(response: Response):
 
 
 @app.get("/api/me")
-def me(username: str = Depends(require_auth)):
-    user = get_user_by_username(username)
-    return {"authenticated": True, "username": username, "is_admin": bool(user and user["is_admin"])}
+def me(user: dict = Depends(session_user)):
+    return {"authenticated": True, "username": user["username"], "is_admin": user["is_admin"],
+            "access_scope": user["access_scope"]}
 
 
 @app.get("/api/users")
@@ -471,6 +491,7 @@ def add_user(payload: UserPayload, username: str = Depends(require_admin)):
             payload.username,
             payload.password,
             is_admin=payload.is_admin,
+            access_scope=payload.access_scope,
             active=payload.active,
         )
     except ValueError as exc:
@@ -722,16 +743,16 @@ def dividend_income_estimate(symbol: str, market: str = "CDN", username: str = D
 
 
 @app.get("/api/stocks/{symbol}")
-def stock_detail(symbol: str, market: str = "", refresh: bool = False, username: str = Depends(require_auth)):
+def stock_detail(symbol: str, market: str = "", refresh: bool = False, scope: Optional[str] = Depends(book_scope)):
     try:
-        return get_stock_detail(symbol, market, refresh)
+        return get_stock_detail(symbol, market, refresh, market_only=scope is not None)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/fundamentals")
-def fundamentals(refresh: bool = False, username: str = Depends(require_auth)):
-    return get_fundamentals(refresh)
+def fundamentals(refresh: bool = False, scope: Optional[str] = Depends(book_scope)):
+    return get_fundamentals(refresh, owner=scope)
 
 
 @app.post("/api/real-estate/condos")
@@ -748,16 +769,20 @@ def lookup_rental_condo(payload: RentalCondoPayload, response: Response, usernam
 
 
 @app.post("/api/fundamentals/watchlist")
-def add_fundamentals_watchlist_stock(payload: FundamentalsWatchlistPayload, username: str = Depends(require_auth)):
+def add_fundamentals_watchlist_stock(payload: FundamentalsWatchlistPayload, scope: Optional[str] = Depends(book_scope)):
     try:
+        if scope:
+            return family_books.watch(scope, payload.symbol, payload.market, payload.description)
         return save_fundamentals_watchlist_stock(payload.symbol, payload.market, payload.description)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.delete("/api/fundamentals/watchlist/{symbol}")
-def remove_fundamentals_watchlist_stock(symbol: str, market: str = "CDN", username: str = Depends(require_auth)):
+def remove_fundamentals_watchlist_stock(symbol: str, market: str = "CDN", scope: Optional[str] = Depends(book_scope)):
     try:
+        if scope:
+            return family_books.watch(scope, symbol, market, remove=True)
         return delete_fundamentals_watchlist_stock(symbol, market)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -847,6 +872,68 @@ def edit_account(account_id: int, payload: AccountPayload, username: str = Depen
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    return result
+
+
+def family_owner(owner: str, scope: Optional[str] = Depends(book_scope)):
+    if owner not in family_books.OWNERS:
+        raise HTTPException(status_code=404, detail="Unknown portfolio.")
+    if scope is not None and owner != scope:
+        raise HTTPException(status_code=403, detail="This book is private.")
+    return owner
+
+
+@app.get("/api/family/{owner}")
+def family_book(owner: str = Depends(family_owner), day: Optional[str] = None,
+                user: dict = Depends(session_user)):
+    with get_connection() as conn:
+        if not day:
+            return family_books.view(conn, owner)
+        row = conn.execute("SELECT payload FROM family_daily_books WHERE owner=? AND day=?",
+                           (owner, day)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="No book for this date.")
+        return family_books.attach_names(conn, json.loads(row["payload"]))
+
+
+class FamilyCash(BaseModel):
+    cash: float
+
+
+@app.patch("/api/family/{owner}/cash")
+def update_family_cash(payload: FamilyCash, owner: str = Depends(family_owner),
+                       user: dict = Depends(session_user)):
+    cash = payload.cash
+    if not 0 <= cash <= 1e10 or cash != round(cash, 2):
+        raise HTTPException(status_code=400, detail="Enter a nonnegative CAD balance with up to two decimal places.")
+    with get_connection() as conn:
+        result = conn.execute("""UPDATE family_positions SET payload=json_set(payload, '$.cash', ?)
+                                 WHERE owner=?""", (cash, owner))
+        if not result.rowcount:
+            raise HTTPException(status_code=404, detail="Save holdings before editing cash.")
+        return family_books.view(conn, owner)
+
+
+@app.post("/api/family/{owner}")
+async def import_family_book(background: BackgroundTasks, owner: str = Depends(family_owner),
+                             file: UploadFile = File(...), save: bool = False,
+                             user: dict = Depends(session_user)):
+    try:
+        book = family_books.parse(await file.read())
+        if not save:
+            await asyncio.to_thread(family_books.resolve_names, book["positions"])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    with get_connection() as conn:
+        if save:
+            conn.execute("BEGIN IMMEDIATE")
+        family_books.attach_names(conn, book)
+        family_books.preserve_missing_cash(conn, owner, book)
+        if not save:
+            return book
+        family_books.save(conn, owner, book)
+        result = family_books.view(conn, owner)
+    background.add_task(family_books.refresh_book_data)
     return result
 
 

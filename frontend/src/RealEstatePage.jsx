@@ -1,14 +1,13 @@
+import { dollars as cad } from "./currency.js";
 import React, { useState } from "react";
 import { modelRental, solveRentalPrice, monthlyCondoFeePerSquareFoot } from "./rentalCashFlow.js";
 
-const cad = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 });
-const preciseCad = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (value) => value == null ? 'Not listed' : cad.format(value);
 const areaFormat = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 2 });
 const areaLabel = (listing) => listing.square_feet > 0 ? `${areaFormat.format(listing.square_feet)} sq ft` : 'Not listed';
 const feePerFootLabel = (listing, values) => {
   const value = monthlyCondoFeePerSquareFoot(values.condoFee, listing.square_feet);
-  return value === null ? 'Not available' : `${preciseCad.format(value)} / sq ft / mo`;
+  return value === null ? 'Not available' : `${cad.format(value)} / sq ft / mo`;
 };
 const inclusionLabel = (listing, key) => listing.condo_fee_inclusions?.[key] === true ? 'Included'
   : listing.condo_fee_inclusions?.[key] === false ? 'Not included' : 'Not listed';
@@ -96,7 +95,7 @@ export function RentalComparisonList({ comparisons, onOpen, onRemove, onEdit }) 
   const columns = comparisons.map((item) => ({ ...item, ...calculate(item.values), hasRent: item.values.rent !== '' }));
   const dollars = (value) => value === '' || value == null ? '—' : money(Number(value));
   const percent = (value) => value === '' || value == null ? '—' : `${Number(value).toFixed(2)}%`;
-  const resultMoney = (key, rentRequired = false) => (item) => item.result && (!rentRequired || item.hasRent) ? preciseCad.format(item.result[key]) : '—';
+  const resultMoney = (key, rentRequired = false) => (item) => item.result && (!rentRequired || item.hasRent) ? cad.format(item.result[key]) : '—';
   const resultPercent = (key) => (item) => item.result && item.hasRent ? item.result[key] == null ? 'n/a' : percent(item.result[key]) : '—';
   const editableRows = {
     'Modelled purchase price': { key: 'price', min: .01 },
@@ -119,7 +118,7 @@ export function RentalComparisonList({ comparisons, onOpen, onRemove, onEdit }) 
       ['Main photo', (item) => <ListingPhoto listing={item.listing} />, 'photo'],
       ['Address', (item) => item.listing.address, 'address'],
       ['Asking price', (item) => money(item.listing.price)],
-      ['Modelled purchase price', (item) => item.values.pricingMode === 'purchasePrice' ? item.result ? preciseCad.format(item.result.price) : '—' : dollars(item.values.price)],
+      ['Modelled purchase price', (item) => item.values.pricingMode === 'purchasePrice' ? item.result ? cad.format(item.result.price) : '—' : dollars(item.values.price)],
       ['Condo fee / month', (item) => dollars(item.values.condoFee)],
       ['Floor area', (item) => areaLabel(item.listing)],
       ['Condo fee / sq ft / month', (item) => feePerFootLabel(item.listing, item.values)],
@@ -146,8 +145,8 @@ export function RentalComparisonList({ comparisons, onOpen, onRemove, onEdit }) 
     ['Purchase price goal · open model to change mode', [
       ['Calculation mode', (item) => item.values.pricingMode === 'purchasePrice' ? 'Find purchase price' : 'Calculate cash flow'],
       ['Desired surplus / month', (item) => item.values.pricingMode === 'purchasePrice' ? dollars(item.values.targetCashFlow) : '—'],
-      ['Maximum purchase price', (item) => item.result?.price != null ? preciseCad.format(item.result.price) : '—'],
-      ['Asking price minus maximum', (item) => item.result?.price != null && item.listing.price != null ? preciseCad.format(item.listing.price - item.result.price) : '—'],
+      ['Maximum purchase price', (item) => item.result?.price != null ? cad.format(item.result.price) : '—'],
+      ['Asking price minus maximum', (item) => item.result?.price != null && item.listing.price != null ? cad.format(item.listing.price - item.result.price) : '—'],
     ]],
     ['Operating assumptions', [
       ['Vacancy allowance', (item) => percent(item.values.vacancyPct)],
@@ -260,20 +259,20 @@ export function RentalModel({ listing, values, onValuesChange }) {
     </fieldset>
     {solvingPrice && <div className="rental-verdict" aria-live="polite">
       <span>Maximum purchase price for your cash-flow goal</span>
-      <strong>{result ? preciseCad.format(result.price) : 'No price calculated'}</strong>
+      <strong>{result ? cad.format(result.price) : 'No price calculated'}</strong>
       <p>{calculationError || (listing.price != null ? result.price < listing.price
-        ? `${preciseCad.format(listing.price - result.price)} (${((listing.price - result.price) / listing.price * 100).toFixed(1)}%) below asking price.`
-        : `Asking price is within your maximum by ${preciseCad.format(result.price - listing.price)}.` : 'Asking price is unavailable for comparison.')}</p>
-      {result && <p>{preciseCad.format(result.downPayment)} down ({result.downPaymentPct.toFixed(2)}%) + {preciseCad.format(result.mortgage)} mortgage.</p>}
+        ? `${cad.format(listing.price - result.price)} (${((listing.price - result.price) / listing.price * 100).toFixed(1)}%) below asking price.`
+        : `Asking price is within your maximum by ${cad.format(result.price - listing.price)}.` : 'Asking price is unavailable for comparison.')}</p>
+      {result && <p>{cad.format(result.downPayment)} down ({result.downPaymentPct.toFixed(2)}%) + {cad.format(result.mortgage)} mortgage.</p>}
       <p className="row-sub">This is a cash-flow ceiling under your assumptions. Taxes and condo fees stay at the entered amounts as price changes.</p>
     </div>}
     <div className={`rental-verdict rental-verdict-${status}`} aria-live="polite">
       <span>Monthly cash flow, before income tax</span>
-      <strong>{result && hasRent ? `${result.cashFlow >= 0 ? '+' : '−'}${preciseCad.format(Math.abs(result.cashFlow))}` : hasRent ? 'Complete the model inputs' : 'Enter your expected rent'}</strong>
+      <strong>{result && hasRent ? `${result.cashFlow >= 0 ? '+' : '−'}${cad.format(Math.abs(result.cashFlow))}` : hasRent ? 'Complete the model inputs' : 'Enter your expected rent'}</strong>
       <p>{calculationError || (status === 'positive' ? 'Cash-flow positive under these assumptions.' : status === 'negative' ? 'The rental needs a monthly cash contribution under these assumptions.' : status === 'neutral' ? 'Cash-flow neutral under these assumptions.' : 'Adjust the inputs below to test whether the condo can cover its costs.')}</p>
     </div>
     <div className="metrics rental-result-metrics">
-      <div className="metric"><span>Break-even advertised rent / month</span><strong>{result ? preciseCad.format(result.breakEvenRent) : '—'}</strong><p className="row-sub">Includes your vacancy and expense allowances</p></div>
+      <div className="metric"><span>Break-even advertised rent / month</span><strong>{result ? cad.format(result.breakEvenRent) : '—'}</strong><p className="row-sub">Includes your vacancy and expense allowances</p></div>
       <div className="metric"><span>Annual cash surplus / shortfall</span><strong>{result && hasRent ? money(result.annualCashFlow) : '—'}</strong></div>
       <div className="metric"><span>Annual cash return on down payment</span>
         <strong>{result && hasRent ? result.downPaymentReturnPct === null ? 'n/a' : `${result.downPaymentReturnPct.toFixed(2)}%` : '—'}</strong>
@@ -310,8 +309,8 @@ export function RentalModel({ listing, values, onValuesChange }) {
         <button className="rental-reset" type="button" onClick={() => onValuesChange(initial(listing))}>Reset assumptions</button>
       </div>
       <div className="rental-breakdown"><h3>Where the rent goes each month</h3>
-        {result && hasRent ? <dl>{lines.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{preciseCad.format(value)}</dd></div>)}
-          <div className="rental-breakdown-total"><dt>Cash left over</dt><dd>{preciseCad.format(result.cashFlow)}</dd></div>
+        {result && hasRent ? <dl>{lines.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{cad.format(value)}</dd></div>)}
+          <div className="rental-breakdown-total"><dt>Cash left over</dt><dd>{cad.format(result.cashFlow)}</dd></div>
         </dl> : <p className="row-sub">Complete the inputs to see the monthly breakdown.</p>}
       </div>
     </div>

@@ -296,6 +296,21 @@ def init_db():
         conn.execute("PRAGMA foreign_keys = ON")
         conn.executescript(
             """
+            CREATE TABLE IF NOT EXISTS family_watchlist (
+                owner TEXT NOT NULL, symbol TEXT NOT NULL, market TEXT NOT NULL,
+                description TEXT NOT NULL, PRIMARY KEY(owner, symbol, market)
+            );
+            CREATE TABLE IF NOT EXISTS security_names (
+                yahoo_symbol TEXT PRIMARY KEY, name TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS family_positions (
+                owner TEXT PRIMARY KEY, payload TEXT NOT NULL, saved_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS family_daily_books (
+                owner TEXT NOT NULL, day TEXT NOT NULL, payload TEXT NOT NULL,
+                PRIMARY KEY(owner, day)
+            );
+
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL UNIQUE,
@@ -625,6 +640,8 @@ def init_db():
 
             """
         )
+        if "access_scope" not in {row[1] for row in conn.execute("PRAGMA table_info(users)")}:
+            conn.execute("ALTER TABLE users ADD COLUMN access_scope TEXT NOT NULL DEFAULT 'household'")
         account_columns = {row[1] for row in conn.execute("PRAGMA table_info(accounts)").fetchall()}
         account_column_defs = {
             "account_entity": "TEXT NOT NULL DEFAULT 'Personal'",
@@ -753,7 +770,11 @@ def ensure_auth_user(username, password, is_admin=True):
         return public_user(conn.execute("SELECT * FROM users WHERE username = ?", (clean_name,)).fetchone())
 
 
-def create_user(username, password, is_admin=False, active=True):
+def create_user(username, password, is_admin=False, active=True, access_scope="household"):
+    if access_scope not in ("household", "stuart", "bridget"):
+        raise ValueError("Unknown portfolio access.")
+    if is_admin and access_scope != "household":
+        raise ValueError("TFSA-only users cannot be administrators.")
     init_db()
     clean_name = clean_username(username)
     if not clean_name:
@@ -770,8 +791,8 @@ def create_user(username, password, is_admin=False, active=True):
         try:
             conn.execute(
                 """
-                INSERT INTO users (username, password_hash, is_admin, active, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?)
+                INSERT INTO users (username, password_hash, is_admin, active, created_at, updated_at, access_scope)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_name,
@@ -780,6 +801,7 @@ def create_user(username, password, is_admin=False, active=True):
                     1 if active else 0,
                     now,
                     now,
+                    access_scope,
                 ),
             )
         except sqlite3.IntegrityError as exc:
@@ -818,7 +840,7 @@ def list_users():
     with get_connection() as conn:
         rows = conn.execute(
             """
-            SELECT id, username, is_admin, active, last_login_at, created_at, updated_at
+            SELECT id, username, is_admin, access_scope, active, last_login_at, created_at, updated_at
             FROM users
             ORDER BY username
             """
@@ -3866,6 +3888,10 @@ def active_price_targets():
             """
         ).fetchall()
 
+        from backend import family_books
+        rows.extend({k: h[k] for k in ("symbol", "market", "currency")}
+                    for h in family_books.targets(conn))
+
     targets = []
     seen = set()
     for row in rows:
@@ -5458,7 +5484,7 @@ def Number_or_zero(value):
     return number if number is not None else 0.0
 
 
-def get_stock_detail(symbol, market, refresh=False):
+def get_stock_detail(symbol, market, refresh=False, *, market_only=False):
     init_db()
     clean_symbol = str(symbol or "").strip().upper()
     clean_market = str(market or "").strip().upper()
@@ -5529,13 +5555,14 @@ def get_stock_detail(symbol, market, refresh=False):
     five_year_avg_yield_pct = (
         sum(item["yield_pct"] for item in monthly_yields) / len(monthly_yields) if monthly_yields else None
     )
-    holdings = stock_holdings(clean_symbol, clean_market, forward_stats["annual_forward_dividend"])
+    holdings = None if market_only else stock_holdings(
+        clean_symbol, clean_market, forward_stats["annual_forward_dividend"])
 
     return {
         "symbol": clean_symbol,
         "market": clean_market,
         "yahoo_symbol": yahoo_symbol,
-        "description": holdings["description"],
+        "description": holdings["description"] if holdings else clean_symbol,
         "currency": currency,
         "fetched_at": meta["fetched_at"] if meta else None,
         "status": meta["status"] if meta else "empty",
@@ -5654,9 +5681,10 @@ def fundamentals_watchlist_rows(conn):
     ).fetchall()
 
 
-def merge_watchlist_targets(targets):
+def merge_watchlist_targets(targets, owner=None):
     with get_connection() as conn:
-        rows = fundamentals_watchlist_rows(conn)
+        rows = (conn.execute("SELECT * FROM family_watchlist WHERE owner=?", (owner,)).fetchall()
+                if owner else fundamentals_watchlist_rows(conn))
 
     for row in rows:
         symbol = str(row["symbol"] or "").strip().upper()
@@ -5828,11 +5856,18 @@ def recent_price_range(prices):
     return (max(recent_closes), min(recent_closes))
 
 
-def get_fundamentals(refresh=False):
+def get_fundamentals(refresh=False, *, owner=None):
     init_db()
-    summary = get_summary()
+    if owner:
+        from backend import family_books
+        with get_connection() as conn:
+            book = family_books.current(conn, owner)
+        holdings = [dict(h, current_value=h["value"]) for h in book["positions"]] if book else []
+        summary = {"holdings": holdings}
+    else:
+        summary = get_summary()
     targets = current_stock_targets_from_summary(summary)
-    merge_watchlist_targets(targets)
+    merge_watchlist_targets(targets, owner)
     if not targets:
         return {"rows": [], "eps_years": selected_eps_years(EPS_HISTORY_YEARS), "fetched_at": utc_now()}
 

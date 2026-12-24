@@ -1,9 +1,8 @@
+import { dollars as money, amount as perShare } from "./currency.js";
 import React, { useMemo } from 'react';
 import { buildDividendForecast } from './dividendForecast.js';
 
-const money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 2 });
 const shares = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 4 });
-const perShare = new Intl.NumberFormat('en-CA', { maximumFractionDigits: 6 });
 const dollars = (value) => value === null ? 'Unavailable' : money.format(value);
 const changeText = (value) => value === null ? 'Unavailable' : `${value > 0 ? '+' : ''}${money.format(value)}`;
 const tone = (value) => value > 0 ? 'positive' : value < 0 ? 'negative' : '';

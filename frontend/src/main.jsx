@@ -1,3 +1,4 @@
+import { dollars as money } from "./currency.js";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import wbfcLogoUrl from "./assets/wbfc-mark.svg";
@@ -9,6 +10,7 @@ import RealEstatePage from "./RealEstatePage.jsx";
 import NetWorthPage from "./NetWorthPage.jsx";
 import DividendForecast from "./DividendForecast.jsx";
 import YieldOnCostModal from "./YieldOnCostModal.jsx";
+import FamilyBook from "./FamilyBook.jsx";
 import "./styles.css";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
@@ -67,18 +69,6 @@ const accountDisplayOrder = [
   ["michelle cash", 6],
 ];
 
-const money = new Intl.NumberFormat("en-CA", {
-  style: "currency",
-  currency: "CAD",
-  maximumFractionDigits: 2,
-});
-
-const wholeMoney = new Intl.NumberFormat("en-CA", {
-  style: "currency",
-  currency: "CAD",
-  maximumFractionDigits: 0,
-});
-
 const number = new Intl.NumberFormat("en-CA", {
   maximumFractionDigits: 4,
 });
@@ -96,14 +86,11 @@ function formatMoney(value) {
   return money.format(Number(value || 0));
 }
 
-function formatWholeMoney(value) {
-  return wholeMoney.format(Number(value || 0));
-}
-
 function formatCurrency(value, currency = "CAD") {
   return new Intl.NumberFormat("en-CA", {
     style: "currency",
     currency: currency || "CAD",
+    minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Number(value || 0));
 }
@@ -113,23 +100,6 @@ function formatMaybeCurrency(value, currency = "CAD") {
     return "n/a";
   }
   return formatCurrency(value, currency);
-}
-
-function formatCompactCurrencyOverThousand(value, currency = "CAD") {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) {
-    return "n/a";
-  }
-  const amount = Number(value);
-  if (Math.abs(amount) <= 1000) {
-    return formatCurrency(amount, currency);
-  }
-  return new Intl.NumberFormat("en-CA", {
-    style: "currency",
-    currency: currency || "CAD",
-    notation: "compact",
-    compactDisplay: "short",
-    maximumFractionDigits: 1,
-  }).format(amount);
 }
 
 function formatPercent(value) {
@@ -225,7 +195,7 @@ function forecastHoldingDividendIncome(holding, targetDate) {
 }
 
 function formatForecastIncome(value) {
-  return value === null || value === undefined || Number.isNaN(Number(value)) ? "n/a" : formatWholeMoney(value);
+  return value === null || value === undefined || Number.isNaN(Number(value)) ? "n/a" : formatMoney(value);
 }
 
 function transactionTypeLabel(value) {
@@ -399,6 +369,7 @@ function toneClass(value) {
 async function parseApiResponse(response) {
   const payload = await response.json().catch(() => ({}));
   if (response.status === 401) {
+    if (response.url.includes("/api/family/")) window.location.reload();
     throw new AuthError(payload.detail || "Authentication required.");
   }
   if (!response.ok) {
@@ -570,20 +541,25 @@ function App() {
 
   useEffect(() => {
     checkSession();
+    const syncSession = event => {
+      if (event.key === "portfolio-session-change") window.location.reload();
+    };
+    window.addEventListener("storage", syncSession);
+    return () => window.removeEventListener("storage", syncSession);
   }, []);
 
   useEffect(() => {
-    if (auth.status === "authenticated" && activeView === "summary") {
+    if (!auth.owner && auth.status === "authenticated" && activeView === "summary") {
       loadHistory().catch((error) => {
         if (error instanceof AuthError) {
           setAuth({ status: "anonymous", username: null, isAdmin: false });
         }
       });
     }
-  }, [auth.status, activeView]);
+  }, [auth.status, auth.owner, activeView]);
 
   useEffect(() => {
-    if (auth.status !== "authenticated") {
+    if (auth.owner || auth.status !== "authenticated") {
       return undefined;
     }
 
@@ -597,14 +573,16 @@ function App() {
       });
     }, 60000);
     return () => window.clearInterval(timer);
-  }, [auth.status, activeView, activeAccountId]);
+  }, [auth.status, auth.owner, activeView, activeAccountId]);
 
   async function checkSession() {
     try {
       const response = await apiFetch("/api/me");
       const payload = await parseApiResponse(response);
-      setAuth({ status: "authenticated", username: payload.username, isAdmin: Boolean(payload.is_admin) });
-      await loadSummary();
+      const owner = payload.access_scope === "household" ? null : payload.access_scope;
+      setActiveView(owner || "summary");
+      setAuth({ status: "authenticated", username: payload.username, isAdmin: Boolean(payload.is_admin), owner });
+      if (!owner) await loadSummary();
     } catch (error) {
       if (error instanceof AuthError) {
         setAuth({ status: "anonymous", username: null, isAdmin: false });
@@ -637,10 +615,9 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const result = await parseApiResponse(response);
-      setAuth({ status: "authenticated", username: result.username, isAdmin: Boolean(result.is_admin) });
+      await parseApiResponse(response);
       form.reset();
-      await loadSummary();
+      resetSession();
     } catch (error) {
       showMessage(error.message, true);
     } finally {
@@ -648,20 +625,26 @@ function App() {
     }
   }
 
+  function resetSession() {
+    // A new session must never reuse state or in-flight responses from the previous login.
+    try {
+      localStorage.setItem("portfolio-session-change", String(Date.now()));
+    } finally {
+      window.location.reload();
+    }
+  }
+
   async function handleLogout() {
-    await apiFetch("/api/logout", { method: "POST" }).catch(() => null);
-    setData(null);
-    setFundamentalsData(null);
-    setHistoryData(null);
-    setHistoryError("");
-    setExcludedPerformanceAccounts([]);
-    setDividendDrafts({});
-    setUsersData(null);
-    setTransactionsData(null);
-    setAuth({ status: "anonymous", username: null, isAdmin: false });
+    try {
+      await parseApiResponse(await apiFetch("/api/logout", { method: "POST" }));
+      resetSession();
+    } catch {
+      showMessage("Sign out failed. Please retry.", true);
+    }
   }
 
   function activateView(view, accountId = null) {
+    if (auth.owner && ![auth.owner, "fundamentals", "stock"].includes(view)) return;
     setActiveView(view);
     setActiveAccountId(accountId ? Number(accountId) : null);
     if (view !== "stock") {
@@ -956,7 +939,8 @@ function App() {
     const payload = {
       username: formData.get("username"),
       password: formData.get("password"),
-      is_admin: formData.get("is_admin") === "on",
+      is_admin: formData.get("access") === "admin",
+      access_scope: formData.get("access") === "admin" ? "household" : formData.get("access"),
       active: formData.get("active") === "on",
     };
 
@@ -1252,7 +1236,7 @@ function App() {
     return <LoginScreen message={message} onLogin={handleLogin} />;
   }
 
-  if (!data) {
+  if (!auth.owner && !data) {
     return (
       <main className="loading-screen">
         <div>Loading portfolio...</div>
@@ -1272,10 +1256,10 @@ function App() {
           />
           <div>
             <h1>WBFC Portfolio</h1>
-            <p>{latestReportLabel ? `Holdings updated ${latestReportLabel}` : "Local holdings snapshots"}</p>
+            {auth.owner ? <p>{auth.username}</p> : <p>{latestReportLabel ? `Holdings updated ${latestReportLabel}` : "Local holdings snapshots"}</p>}
           </div>
         </div>
-        <SessionMenu
+        {auth.owner ? <button className="quiet-button" type="button" onClick={handleLogout}>Sign out</button> : <SessionMenu
           username={auth.username}
           onOpenHoldingsImport={() => activateView("import-holdings")}
           onOpenAccounts={() => activateView("accounts")}
@@ -1287,14 +1271,17 @@ function App() {
           onOpenCashAdmin={() => activateView("admin-cash")}
           onLogout={handleLogout}
           isAdmin={auth.isAdmin}
-        />
+        />}
       </header>
 
       <main>
         <section className="app-panel">
-          <PrimaryTabs activeView={activeView} onActivate={activateView} />
+          <PrimaryTabs owner={auth.owner} activeView={activeView} onActivate={activateView} />
 
           {message && <div className={`message ${message.isError ? "error" : ""}`}>{message.text}</div>}
+
+          {["stuart", "bridget"].includes(activeView) &&
+            <FamilyBook key={activeView} owner={activeView} api={apiFetch} read={parseApiResponse} />}
 
           {activeView === "summary" && (
             <SummaryPage
@@ -1356,12 +1343,13 @@ function App() {
           {activeView === "stock" && (
             <StockPage
               stock={stockData}
-              holdings={data.holdings || []}
+              holdings={auth.owner ? fundamentalsData?.rows || [] : data.holdings || []}
               onOpenStock={openStock}
               loading={stockLoading}
               error={stockError}
+              backLabel={auth.owner ? "Fundamentals" : "Summary"}
               requestedStock={activeStock}
-              onBack={() => activateView("summary")}
+              onBack={() => activateView(auth.owner ? "fundamentals" : "summary")}
               onRefresh={refreshActiveStock}
             />
           )}
@@ -1575,8 +1563,18 @@ function HoldingsImportPage({ fileLabel, onFileChange, onSubmit }) {
   );
 }
 
-function PrimaryTabs({ activeView, onActivate }) {
-  const portfolioActive = !["retirement", "fundamentals", "real-estate", "net-worth", "dividend-forecast"].includes(activeView);
+function PrimaryTabs({ owner, activeView, onActivate }) {
+  if (owner) {
+    return <div className="tabs primary-tabs" aria-label="Investment sections">
+      <button className={`tab ${activeView === owner ? "active" : ""}`} type="button" onClick={() => onActivate(owner)}>
+        {owner === "stuart" ? "Stuart" : "Bridget"}’s TFSA
+      </button>
+      <button className={`tab ${activeView !== owner ? "active" : ""}`} type="button" onClick={() => onActivate("fundamentals")}>
+        Fundamentals
+      </button>
+    </div>;
+  }
+  const portfolioActive = !["stuart", "bridget", "retirement", "fundamentals", "real-estate", "net-worth", "dividend-forecast"].includes(activeView);
 
   return (
     <div className="tabs primary-tabs" role="tablist" aria-label="Investment sections">
@@ -1598,6 +1596,10 @@ function PrimaryTabs({ activeView, onActivate }) {
       <button className={`tab ${activeView === "fundamentals" ? "active" : ""}`} type="button" onClick={() => onActivate("fundamentals")}>
         Fundamentals
       </button>
+      {["Stuart", "Bridget"].map(name => (
+        <button key={name} type="button" className={`tab ${activeView === name.toLowerCase() ? "active" : ""}`}
+          onClick={() => onActivate(name.toLowerCase())}>{name}’s TFSA</button>
+      ))}
     </div>
   );
 }
@@ -2093,8 +2095,8 @@ function FundamentalsPage({
                     <td className="numeric">{formatRatio(row.price_to_sales_ratio)}</td>
                     <td className="numeric">{formatPercent(row.free_cash_flow_yield_pct)}</td>
                     <td className="numeric">{formatRatio(row.net_debt_to_ebitda_ratio)}</td>
-                    <td className="numeric">{formatCompactCurrencyOverThousand(row.book_value_per_share, row.currency)}</td>
-                    <td className="numeric">{formatCompactCurrencyOverThousand(row.graham_price, row.currency)}</td>
+                    <td className="numeric">{formatMaybeCurrency(row.book_value_per_share, row.currency)}</td>
+                    <td className="numeric">{formatMaybeCurrency(row.graham_price, row.currency)}</td>
                     <td className="numeric">{formatPercent(row.graham_delta_pct)}</td>
                     <td className="numeric">{formatPercent(row.dividend_yield_pct)}</td>
                     <td className="numeric">{formatPercent(row.five_year_dividend_yield_pct)}</td>
@@ -3004,7 +3006,7 @@ function StockDividendChart({ dividends, currency }) {
   );
 }
 
-function StockPage({ stock, holdings, requestedStock, loading, error, onBack, onRefresh, onOpenStock }) {
+function StockPage({ stock, holdings, requestedStock, loading, error, backLabel, onBack, onRefresh, onOpenStock }) {
   const [yieldForecastOpen, setYieldForecastOpen] = useState(false);
   useEffect(() => { setYieldForecastOpen(false); }, [requestedStock]);
   const displaySymbol = stock?.yahoo_symbol || requestedStock?.symbol || "Stock";
@@ -3061,7 +3063,7 @@ function StockPage({ stock, holdings, requestedStock, loading, error, onBack, on
             </select>
           </label>
           <button className="quiet-button" type="button" onClick={onBack}>
-            Summary
+            {backLabel}
           </button>
           <button className="quiet-button" type="button" onClick={onRefresh} disabled={loading || !requestedStock}>
             Refresh
@@ -3119,7 +3121,7 @@ function StockPage({ stock, holdings, requestedStock, loading, error, onBack, on
             </section>
           </section>
 
-          <section className="section-panel">
+          {stock.holdings && <section className="section-panel">
             <div className="panel-heading">
               <h2>Held In Accounts</h2>
               <span>
@@ -3181,7 +3183,7 @@ function StockPage({ stock, holdings, requestedStock, loading, error, onBack, on
             ) : (
               <div className="empty-state">No current holdings found for this symbol.</div>
             )}
-          </section>
+          </section>}
 
           <div className="price-update-footer">
             {stock.fetched_at ? `Stock analytics updated ${formatDate(stock.fetched_at)}` : "Stock analytics pending"}
@@ -3673,9 +3675,15 @@ function UsersAdminPage({ data, onSubmit, onRefresh }) {
             <span>Password</span>
             <input name="password" type="password" autoComplete="new-password" minLength="8" required />
           </label>
-          <label className="checkbox-row">
-            <input name="is_admin" type="checkbox" />
-            <span>Admin user</span>
+          <label>
+            <span>Access</span>
+            <select name="access" required defaultValue="">
+              <option value="" disabled>Choose access</option>
+              <option value="stuart">Stuart’s TFSA + Fundamentals</option>
+              <option value="bridget">Bridget’s TFSA + Fundamentals</option>
+              <option value="household">Household + both TFSAs</option>
+              <option value="admin">Administrator · all access</option>
+            </select>
           </label>
           <label className="checkbox-row">
             <input name="active" type="checkbox" defaultChecked />
@@ -3713,7 +3721,7 @@ function UsersAdminPage({ data, onSubmit, onRefresh }) {
                   users.map((user) => (
                     <tr key={user.id}>
                       <td>{user.username}</td>
-                      <td>{user.is_admin ? "Admin" : "User"}</td>
+                      <td>{user.is_admin ? "Admin" : ({household: "Household", stuart: "Stuart’s TFSA", bridget: "Bridget’s TFSA"})[user.access_scope]}</td>
                       <td>{user.active ? "Active" : "Disabled"}</td>
                       <td>{formatDate(user.last_login_at)}</td>
                       <td>{formatDate(user.created_at)}</td>
@@ -4621,9 +4629,9 @@ function HoldingsTable({
                   <td className="numeric">{number.format(holding.quantity || 0)}</td>
                   <td className="numeric">{formatMoney(holding.average_cost)}</td>
                   <td className="numeric current-price-cell">{formatMoney(holding.current_price ?? holding.closing_price)}</td>
-                  <td className="numeric">{formatWholeMoney(holding.book_value)}</td>
-                  <td className="numeric">{formatWholeMoney(holding.previous_value)}</td>
-                  <td className="numeric">{formatWholeMoney(holding.current_value ?? holding.closing_value)}</td>
+                  <td className="numeric">{formatMoney(holding.book_value)}</td>
+                  <td className="numeric">{formatMoney(holding.previous_value)}</td>
+                  <td className="numeric">{formatMoney(holding.current_value ?? holding.closing_value)}</td>
                   <td className={`numeric ${toneClass(holding.current_gain_loss ?? holding.gain_loss)}`}>
                     {formatPercent(holding.current_gain_loss_pct ?? holding.gain_loss_pct)}
                   </td>
@@ -4633,9 +4641,9 @@ function HoldingsTable({
                   <td className={`numeric ${toneClass(holding.day_value_change)}`}>
                     {holding.day_value_change === null || holding.day_value_change === undefined
                       ? ""
-                      : formatWholeMoney(holding.day_value_change)}
+                      : formatMoney(holding.day_value_change)}
                   </td>
-                  <td className="numeric income-cell">{formatWholeMoney(holding.annual_forward_income)}</td>
+                  <td className="numeric income-cell">{formatMoney(holding.annual_forward_income)}</td>
                   {dividendIncomeForecastDates.map(([label]) => {
                     const key = forecastIncomeField(label);
                     return (
@@ -4649,10 +4657,10 @@ function HoldingsTable({
                       <>
                         <td className="numeric derisk-column">{number.format(derisk.sharesToSell)}</td>
                         <td className="numeric derisk-column">{formatPercent(derisk.sellPct)}</td>
-                        <td className="numeric derisk-column">{formatWholeMoney(derisk.proceeds)}</td>
+                        <td className="numeric derisk-column">{formatMoney(derisk.proceeds)}</td>
                         <td className="numeric derisk-column">{number.format(derisk.sharesLeft)}</td>
-                        <td className="numeric derisk-column">{formatWholeMoney(derisk.valueLeft)}</td>
-                        <td className="numeric derisk-column">{formatWholeMoney(derisk.incomeLost)}</td>
+                        <td className="numeric derisk-column">{formatMoney(derisk.valueLeft)}</td>
+                        <td className="numeric derisk-column">{formatMoney(derisk.incomeLost)}</td>
                       </>
                     ) : (
                       <>
@@ -4692,26 +4700,26 @@ function HoldingsTable({
               <td />
               <td />
               <td />
-              <td className="numeric">{formatWholeMoney(totals.currentValue)}</td>
+              <td className="numeric">{formatMoney(totals.currentValue)}</td>
               <td />
               <td />
               <td className={`numeric ${toneClass(totals.dayValueChange)}`}>
-                {formatWholeMoney(totals.dayValueChange)}
+                {formatMoney(totals.dayValueChange)}
               </td>
-              <td className="numeric income-cell">{formatWholeMoney(totals.annualIncome)}</td>
+              <td className="numeric income-cell">{formatMoney(totals.annualIncome)}</td>
               {dividendIncomeForecastDates.map(([label]) => (
                 <td key={label} className="numeric income-cell">
-                  {totals.forecastIncomeMissing[label] ? "n/a" : formatWholeMoney(totals.forecastIncome[label])}
+                  {totals.forecastIncomeMissing[label] ? "n/a" : formatMoney(totals.forecastIncome[label])}
                 </td>
               ))}
               {showDerisk ? (
                 <>
                   <td />
                   <td />
-                  <td className="numeric derisk-column">{formatWholeMoney(totals.deriskRecover)}</td>
+                  <td className="numeric derisk-column">{formatMoney(totals.deriskRecover)}</td>
                   <td />
-                  <td className="numeric derisk-column">{formatWholeMoney(totals.deriskValueLeft)}</td>
-                  <td className="numeric derisk-column">{formatWholeMoney(totals.deriskIncomeLost)}</td>
+                  <td className="numeric derisk-column">{formatMoney(totals.deriskValueLeft)}</td>
+                  <td className="numeric derisk-column">{formatMoney(totals.deriskIncomeLost)}</td>
                 </>
               ) : null}
             </tr>

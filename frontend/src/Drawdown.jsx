@@ -1,9 +1,8 @@
+import { dollars as money, compactDollars as compact } from "./currency.js";
 import React, { useMemo, useState } from 'react';
 import { ageOn, drawdownAccounts, projectDrawdown } from './drawdown.js';
 
-const money = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', maximumFractionDigits: 0 });
 const percent = new Intl.NumberFormat('en-CA', { style: 'percent', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const compact = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD', notation: 'compact', maximumFractionDigits: 1 });
 const series = [
   { key: 'west', label: 'West Bragg', color: '#a26921' },
   { key: 'rsp', label: 'Jamie + Michelle RSP', color: '#2764a5' },

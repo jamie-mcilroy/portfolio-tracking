@@ -1,8 +1,8 @@
+import { dollars as money } from "./currency.js";
 import React, { useMemo, useState } from "react";
 import { buildPortfolioPerformanceSeries } from "./performance.js";
 import { projectRetirement } from "./retirement.js";
 
-const money = new Intl.NumberFormat("en-CA", { style: "currency", currency: "CAD", maximumFractionDigits: 0 });
 const format = (value) => money.format(value);
 const dateLabel = (value) => new Date(`${value}T00:00:00`).toLocaleDateString("en-CA", { year: "numeric", month: "short", day: "numeric" });
 
